@@ -1,0 +1,40 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'domain/models/models.dart';
+import 'device.dart';
+import 'presentation/admin/admin_shell.dart';
+import 'presentation/auth/admin_on_tablet_screen.dart';
+import 'presentation/auth/host_setup_screen.dart';
+import 'presentation/auth/login_screen.dart';
+import 'presentation/waiter/waiter_menu_screen.dart';
+import 'providers.dart';
+import 'theme/app_theme.dart';
+
+class TillSyncApp extends ConsumerWidget {
+  const TillSyncApp({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(syncControllerProvider);
+    final session = ref.watch(sessionProvider);
+
+    Widget home;
+    if (!session.isPaired) {
+      home = const HostSetupScreen();
+    } else if (!session.isLoggedIn) {
+      home = const LoginScreen();
+    } else if (session.role == UserRole.admin) {
+      home = isWaiterDevice ? const AdminOnTabletScreen() : const AdminShell();
+    } else {
+      home = const WaiterMenuScreen();
+    }
+
+    return MaterialApp(
+      title: 'TillSync',
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.light(),
+      home: home,
+    );
+  }
+}

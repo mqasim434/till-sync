@@ -1,0 +1,454 @@
+import 'dart:convert';
+
+import 'package:drift/drift.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../domain/models/models.dart' as models;
+import 'app_database.dart';
+
+const _uuid = Uuid();
+
+class LocalDb {
+  LocalDb({AppDatabase? database}) : db = database ?? AppDatabase();
+
+  final AppDatabase db;
+
+  Future<void> close() => db.close();
+
+  Stream<List<models.Product>> watchProducts() {
+    return (db.select(db.products)
+          ..where((t) => t.deleted.equals(0))
+          ..orderBy([(t) => OrderingTerm.asc(t.name)]))
+        .watch()
+        .map((rows) => rows.map(_mapProduct).toList());
+  }
+
+  Future<List<models.Product>> listProducts() async {
+    final rows = await (db.select(db.products)
+          ..where((t) => t.deleted.equals(0))
+          ..orderBy([(t) => OrderingTerm.asc(t.name)]))
+        .get();
+    return rows.map(_mapProduct).toList();
+  }
+
+  Stream<List<models.Order>> watchOrders() {
+    return (db.select(db.orders)..orderBy([(t) => OrderingTerm.desc(t.createdAt)])).watch().asyncMap((rows) async {
+      final result = <models.Order>[];
+      for (final row in rows) {
+        result.add(await _orderWithItems(row));
+      }
+      return result;
+    });
+  }
+
+  Stream<int> watchPendingCount() {
+    return db
+        .customSelect(
+          "SELECT COUNT(*) AS c FROM outbox WHERE status = 'pending'",
+          readsFrom: {db.outbox},
+        )
+        .watch()
+        .map((rows) => rows.first.read<int>('c'));
+  }
+
+  Stream<int> watchFailedCount() {
+    return db
+        .customSelect(
+          "SELECT COUNT(*) AS c FROM outbox WHERE status = 'failed'",
+          readsFrom: {db.outbox},
+        )
+        .watch()
+        .map((rows) => rows.first.read<int>('c'));
+  }
+
+  Future<List<OutboxData>> pendingOutbox() {
+    return (db.select(db.outbox)
+          ..where((t) => t.status.equals('pending'))
+          ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]))
+        .get();
+  }
+
+  Future<void> markOutboxSynced(String id) {
+    return (db.update(db.outbox)..where((t) => t.id.equals(id))).write(
+      const OutboxCompanion(status: Value('synced')),
+    );
+  }
+
+  Future<void> markOutboxAttempt(String id, {required bool failedPermanently}) async {
+    final row = await (db.select(db.outbox)..where((t) => t.id.equals(id))).getSingle();
+    await (db.update(db.outbox)..where((t) => t.id.equals(id))).write(
+      OutboxCompanion(
+        retryCount: Value(row.retryCount + 1),
+        status: Value(failedPermanently ? 'failed' : 'pending'),
+      ),
+    );
+  }
+
+  Future<void> retryFailed() {
+    return (db.update(db.outbox)..where((t) => t.status.equals('failed'))).write(
+      const OutboxCompanion(status: Value('pending'), retryCount: Value(0)),
+    );
+  }
+
+  Future<void> upsertProduct(models.Product product) {
+    return db.into(db.products).insertOnConflictUpdate(
+          ProductsCompanion(
+            id: Value(product.id),
+            name: Value(product.name),
+            priceCents: Value(product.priceCents),
+            stockQty: Value(product.stockQty),
+            category: Value(product.category),
+            description: Value(product.description),
+            imageUrl: Value(product.imageUrl),
+            available: Value(product.available ? 1 : 0),
+            trackQty: Value(product.trackQty ? 1 : 0),
+            variants: Value(product.variants.isEmpty ? null : jsonEncode(product.variants.map((v) => v.toJson()).toList())),
+            deleted: const Value(0),
+            updatedAt: Value(product.updatedAt),
+          ),
+        );
+  }
+
+  Future<void> replaceCatalog(List<models.Product> products) async {
+    await db.transaction(() async {
+      final keep = {for (final product in products) product.id};
+      final existing = await db.select(db.products).get();
+      for (final row in existing) {
+        if (!keep.contains(row.id) && row.deleted == 0) {
+          await (db.update(db.products)..where((t) => t.id.equals(row.id))).write(
+            const ProductsCompanion(deleted: Value(1), available: Value(0)),
+          );
+        }
+      }
+      for (final product in products) {
+        await upsertProduct(product);
+      }
+    });
+  }
+
+  Future<void> deleteProduct(String productId) {
+    return (db.update(db.products)..where((t) => t.id.equals(productId))).write(
+      ProductsCompanion(
+        deleted: const Value(1),
+        available: const Value(0),
+        updatedAt: Value(DateTime.now().toUtc().toIso8601String()),
+      ),
+    );
+  }
+
+  Future<void> updateStockQty(String productId, int newQty) {
+    return (db.update(db.products)..where((t) => t.id.equals(productId))).write(
+      ProductsCompanion(
+        stockQty: Value(newQty),
+        updatedAt: Value(DateTime.now().toUtc().toIso8601String()),
+      ),
+    );
+  }
+
+  Future<void> replaceUsers(List<models.StaffUser> staff) async {
+    await db.transaction(() async {
+      for (final user in staff) {
+        await db.into(db.users).insertOnConflictUpdate(
+              UsersCompanion(
+                id: Value(user.id),
+                name: Value(user.name),
+                pinHash: Value(user.pinHash),
+                role: Value(user.role.name),
+                active: Value(user.active ? 1 : 0),
+                createdAt: Value(user.createdAt),
+                updatedAt: Value(user.updatedAt),
+              ),
+            );
+      }
+    });
+  }
+
+  Stream<List<models.MenuCategory>> watchCategories() {
+    return (db.select(db.categories)..orderBy([
+          (t) => OrderingTerm.asc(t.sortOrder),
+          (t) => OrderingTerm.asc(t.name),
+        ]))
+        .watch()
+        .map((rows) => rows.map(_mapCategory).toList());
+  }
+
+  Future<void> replaceCategories(List<models.MenuCategory> items) async {
+    await db.transaction(() async {
+      await db.delete(db.categories).go();
+      for (final item in items) {
+        await db.into(db.categories).insertOnConflictUpdate(
+              CategoriesCompanion(
+                id: Value(item.id),
+                name: Value(item.name),
+                sortOrder: Value(item.sortOrder),
+              ),
+            );
+      }
+    });
+  }
+
+  models.MenuCategory _mapCategory(Category row) {
+    return models.MenuCategory(id: row.id, name: row.name, sortOrder: row.sortOrder);
+  }
+
+  Future<List<models.StaffUser>> listUsers() async {
+    final rows = await (db.select(db.users)..orderBy([(t) => OrderingTerm.asc(t.name)])).get();
+    return rows.map(_mapUser).toList();
+  }
+
+  Future<models.StaffUser?> findUserByName(String name) async {
+    final row = await (db.select(db.users)..where((t) => t.name.lower().equals(name.toLowerCase()))).getSingleOrNull();
+    return row == null ? null : _mapUser(row);
+  }
+
+  Future<void> upsertOrderFromHost(models.Order order) async {
+    await db.transaction(() async {
+      await db.into(db.orders).insertOnConflictUpdate(
+            OrdersCompanion(
+              id: Value(order.id),
+              placedByUserId: Value(order.placedByUserId),
+              tableNumber: Value(order.tableNumber),
+              status: Value(order.status),
+              totalCents: Value(order.totalCents),
+              serviceChargeCents: Value(order.serviceChargeCents),
+              note: Value(order.note),
+              createdAt: Value(order.createdAt),
+              cancelledAt: Value(order.cancelledAt),
+              cancelledByUserId: Value(order.cancelledByUserId),
+              syncedAt: Value(order.syncedAt),
+              source: Value(order.source.name),
+              displayNo: Value(order.displayNo),
+            ),
+          );
+      for (final item in order.items) {
+        await db.into(db.orderItems).insertOnConflictUpdate(
+              OrderItemsCompanion(
+                id: Value(item.id),
+                orderId: Value(item.orderId),
+                productId: Value(item.productId),
+                qty: Value(item.qty),
+                unitPriceCents: Value(item.unitPriceCents),
+                variantName: Value(item.variantName),
+              ),
+            );
+      }
+    });
+  }
+
+  Future<void> markOrderCancelled(models.Order order) {
+    return upsertOrderFromHost(order);
+  }
+
+  Future<String> submitOrder({
+    required String userId,
+    required List<models.CartLine> lines,
+    String? tableNumber,
+    String? customerName,
+    int taxBps = 0,
+    int serviceChargeCents = 0,
+    models.OrderSource source = models.OrderSource.tablet,
+  }) async {
+    if (lines.isEmpty) {
+      throw StateError('Cart is empty');
+    }
+
+    final now = DateTime.now().toUtc().toIso8601String();
+    final orderId = _uuid.v4();
+    final items = <models.OrderItem>[];
+    var subtotal = 0;
+
+    for (final line in lines) {
+      items.add(
+        models.OrderItem(
+          id: _uuid.v4(),
+          orderId: orderId,
+          productId: line.product.id,
+          qty: line.qty,
+          unitPriceCents: line.unitPriceCents,
+          productName: line.product.name,
+          variantName: line.variant?.name,
+        ),
+      );
+      subtotal += line.lineTotalCents;
+    }
+
+    final tax = (subtotal * taxBps / 10000).round();
+    final service = serviceChargeCents < 0 ? 0 : serviceChargeCents;
+    final total = subtotal + tax + service;
+    final note = (customerName == null || customerName.trim().isEmpty) ? null : customerName.trim();
+
+    final orderPayload = {
+      'id': orderId,
+      'placed_by_user_id': userId,
+      'table_number': tableNumber?.trim().isEmpty == true ? null : tableNumber?.trim(),
+      'note': note,
+      'status': 'placed',
+      'total_cents': total,
+      'service_charge_cents': service,
+      'created_at': now,
+      'source': source.name,
+      'items': items.map((i) => i.toJson()).toList(),
+    };
+
+    await db.transaction(() async {
+      await db.into(db.orders).insert(
+            OrdersCompanion(
+              id: Value(orderId),
+              placedByUserId: Value(userId),
+              tableNumber: Value(tableNumber),
+              status: const Value('placed'),
+              totalCents: Value(total),
+              serviceChargeCents: Value(service),
+              note: Value(note),
+              createdAt: Value(now),
+              source: Value(source.name),
+            ),
+          );
+
+      for (final item in items) {
+        await db.into(db.orderItems).insert(
+              OrderItemsCompanion(
+                id: Value(item.id),
+                orderId: Value(item.orderId),
+                productId: Value(item.productId),
+                qty: Value(item.qty),
+                unitPriceCents: Value(item.unitPriceCents),
+                variantName: Value(item.variantName),
+              ),
+            );
+
+        final product = await (db.select(db.products)..where((t) => t.id.equals(item.productId))).getSingle();
+        if (product.trackQty != 0) {
+          await (db.update(db.products)..where((t) => t.id.equals(item.productId))).write(
+            ProductsCompanion(
+              stockQty: Value(product.stockQty - item.qty),
+              updatedAt: Value(now),
+            ),
+          );
+
+          await db.into(db.stockMovements).insert(
+              StockMovementsCompanion(
+                id: Value(_uuid.v4()),
+                productId: Value(item.productId),
+                delta: Value(-item.qty),
+                reason: const Value('sale'),
+                orderId: Value(orderId),
+                createdAt: Value(now),
+              ),
+            );
+        }
+      }
+
+      await insertToOutbox(
+        id: orderId,
+        entityType: 'order',
+        payload: orderPayload,
+        alreadyInTransaction: true,
+      );
+    });
+
+    return orderId;
+  }
+
+  Future<void> insertToOutbox({
+    required String id,
+    required String entityType,
+    required Map<String, dynamic> payload,
+    bool alreadyInTransaction = false,
+  }) async {
+    Future<void> write() async {
+      await db.into(db.outbox).insertOnConflictUpdate(
+            OutboxCompanion(
+              id: Value(id),
+              entityType: Value(entityType),
+              payload: Value(jsonEncode(payload)),
+              status: const Value('pending'),
+              retryCount: const Value(0),
+              createdAt: Value(DateTime.now().toUtc().toIso8601String()),
+            ),
+          );
+    }
+
+    if (alreadyInTransaction) {
+      await write();
+    } else {
+      await db.transaction(write);
+    }
+  }
+
+  Future<models.Order> _orderWithItems(Order row) async {
+    final items = await (db.select(db.orderItems)..where((t) => t.orderId.equals(row.id))).get();
+    final mapped = <models.OrderItem>[];
+    for (final item in items) {
+      final product = await (db.select(db.products)..where((t) => t.id.equals(item.productId))).getSingleOrNull();
+      mapped.add(
+        models.OrderItem(
+          id: item.id,
+          orderId: item.orderId,
+          productId: item.productId,
+          qty: item.qty,
+          unitPriceCents: item.unitPriceCents,
+          productName: product?.name,
+          variantName: item.variantName,
+        ),
+      );
+    }
+    final placer = await (db.select(db.users)..where((t) => t.id.equals(row.placedByUserId))).getSingleOrNull();
+    return models.Order(
+      id: row.id,
+      placedByUserId: row.placedByUserId,
+      tableNumber: row.tableNumber,
+      status: row.status,
+      totalCents: row.totalCents,
+      serviceChargeCents: row.serviceChargeCents,
+      note: row.note,
+      createdAt: row.createdAt,
+      cancelledAt: row.cancelledAt,
+      cancelledByUserId: row.cancelledByUserId,
+      syncedAt: row.syncedAt,
+      placedByName: placer?.name,
+      items: mapped,
+      source: models.OrderSource.fromName(row.source),
+      displayNo: row.displayNo,
+    );
+  }
+
+  models.Product _mapProduct(Product row) {
+    return models.Product(
+      id: row.id,
+      name: row.name,
+      priceCents: row.priceCents,
+      stockQty: row.stockQty,
+      category: row.category,
+      description: row.description,
+      imageUrl: row.imageUrl,
+      available: row.available != 0,
+      trackQty: row.trackQty != 0,
+      variants: _parseVariants(row.variants),
+      updatedAt: row.updatedAt,
+    );
+  }
+
+  List<models.ProductVariant> _parseVariants(String? raw) {
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      return (jsonDecode(raw) as List<dynamic>)
+          .map((e) => models.ProductVariant.fromJson(e as Map<String, dynamic>))
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  models.StaffUser _mapUser(User row) {
+    return models.StaffUser(
+      id: row.id,
+      name: row.name,
+      pinHash: row.pinHash,
+      role: models.UserRole.fromName(row.role),
+      active: row.active != 0,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    );
+  }
+}

@@ -1,0 +1,34 @@
+# Node
+server/node_modules/
+server/dist/
+server/data/
+server/backups/
+server/*.log
+npm-debug.log*
+
+# Flutter
+client/.dart_tool/
+client/.flutter-plugins
+client/.flutter-plugins-dependencies
+client/.packages
+client/build/
+client/.idea/
+client/*.iml
+client/android/.gradle/
+client/android/local.properties
+client/ios/Pods/
+client/ios/.symlinks/
+client/macos/Flutter/ephemeral/
+client/linux/flutter/ephemeral/
+client/windows/flutter/ephemeral/
+client/.metadata
+
+# OS
+.DS_Store
+Thumbs.db
+*.swp
+
+# Env
+.env
+.env.local
+server/.env

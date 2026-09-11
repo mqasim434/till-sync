@@ -1,0 +1,48 @@
+# TillSync
+
+Offline LAN point-of-sale. The **admin desktop** runs the host (Node.js, source of truth) and the full admin app. **Waiter tablets** run the same Flutter client, narrowed to login + order building.
+
+```
+[Waiter tablet]  -- REST + WebSocket --  [LAN]  --  [Admin desktop: Flutter + Node host]
+ local Drift DB + outbox                     mDNS: tillsync-host
+                                             auto-print customer + kitchen
+```
+
+## Quick start
+
+### 1. Host
+
+```bash
+cd server
+npm install
+npm run dev
+```
+
+On first boot the host seeds a default admin user named `Admin` with PIN `1234`. It listens on `0.0.0.0:3000`, advertises as `tillsync-host`, and snapshots SQLite every 15 minutes into `server/backups/`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PORT` | `3000` | HTTP + WebSocket port |
+| `HOST` | `0.0.0.0` | Bind address |
+| `LOCATION_NAME` | `The Daily Grind` | Restaurant name on receipts / mDNS |
+| `CUSTOMER_PRINTER` / `KITCHEN_PRINTER` | unset | ESC/POS paths |
+| `LOG_LEVEL` | `info` | Pino log level |
+
+### 2. Client
+
+```bash
+cd client
+flutter pub get
+dart run build_runner build --delete-conflicting-outputs
+flutter run -d windows
+# or: flutter run -d <android-tablet>
+```
+
+Pair to the host (auto-discovery or IP), then sign in with name + PIN. Admins get Menu, Products, Orders, Analytics, Users, Settings. Waiters get the order-building menu only.
+
+## Layout
+
+```
+server/     Node.js + Fastify host
+client/     Flutter admin desktop + waiter tablet
+```
