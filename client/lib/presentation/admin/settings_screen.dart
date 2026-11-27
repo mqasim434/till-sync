@@ -1,11 +1,17 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../domain/models/models.dart';
+import '../../domain/validation_limits.dart';
 import '../../providers.dart';
 import '../../theme/app_theme.dart';
+import '../shared_widgets/app_logo.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key, this.query = ''});
@@ -20,15 +26,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   static const _currencies = ['PKR', 'USD', 'EUR', 'GBP', 'AED', 'SAR', 'INR'];
 
   final _name = TextEditingController();
-  final _customer = TextEditingController();
-  final _kitchen = TextEditingController();
+  final _phone = TextEditingController();
+  final _address = TextEditingController();
   final _tax = TextEditingController(text: '0');
   final _servicePercent = TextEditingController(text: '0');
   String _currency = 'PKR';
   ServiceChargeMode _serviceMode = ServiceChargeMode.manual;
   HostSettings? _loaded;
+  Uint8List? _bankQrBytes;
   bool _dirty = false;
   bool _loading = true;
+  bool _qrBusy = false;
+  List<String> _printerNames = const [];
+  String? _selectedPrinter;
+  String? _autoSelectedPrinter;
 
   @override
   void initState() {
@@ -39,8 +50,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   @override
   void dispose() {
     _name.dispose();
-    _customer.dispose();
-    _kitchen.dispose();
+    _phone.dispose();
+    _address.dispose();
     _tax.dispose();
     _servicePercent.dispose();
     super.dispose();
@@ -48,13 +59,30 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   Future<void> _load() async {
     try {
-      final settings = await ref.read(apiClientProvider).fetchSettings();
+      final api = ref.read(apiClientProvider);
+      final settings = await api.fetchSettings();
+      Map<String, dynamic>? printersDiag;
+      try {
+        printersDiag = await api.fetchPrinters();
+      } catch (_) {}
+      Uint8List? qr;
+      if (settings.hasBankQr) {
+        qr = await api.fetchBankQrImage();
+      }
       if (!mounted) return;
+      final names = ((printersDiag?['printers'] as List<dynamic>?) ?? [])
+          .map((e) => (e as Map)['name'] as String? ?? '')
+          .where((n) => n.isNotEmpty)
+          .toList();
+      final selected = printersDiag?['selected'] as String?;
+      final configured = settings.customerPrinter.trim().isNotEmpty
+          ? settings.customerPrinter.trim()
+          : selected;
       setState(() {
         _loaded = settings;
         _name.text = settings.restaurantName;
-        _customer.text = settings.customerPrinter;
-        _kitchen.text = settings.kitchenPrinter;
+        _phone.text = settings.contactPhone;
+        _address.text = settings.address;
         _currency = _currencies.contains(settings.currency) ? settings.currency : 'PKR';
         _serviceMode = settings.serviceChargeMode;
         final taxPercent = settings.taxBps / 100;
@@ -65,6 +93,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         _servicePercent.text = servicePercent == servicePercent.roundToDouble()
             ? servicePercent.toStringAsFixed(0)
             : servicePercent.toStringAsFixed(2);
+        _bankQrBytes = qr;
+        _printerNames = names;
+        _autoSelectedPrinter = selected;
+        _selectedPrinter = configured;
         _dirty = false;
         _loading = false;
       });
@@ -79,28 +111,120 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _save() async {
+    final name = _name.text.trim();
+    if (name.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Restaurant name is required')),
+      );
+      return;
+    }
     final taxPercent = double.tryParse(_tax.text.trim()) ?? 0;
     final taxBps = (taxPercent * 100).round().clamp(0, 5000);
     final servicePercent = double.tryParse(_servicePercent.text.trim()) ?? 0;
     final serviceBps = (servicePercent * 100).round().clamp(0, 10000);
     try {
-      await ref.read(apiClientProvider).saveSettings({
-        'restaurant_name': _name.text.trim(),
-        'customer_printer': _customer.text.trim(),
-        'kitchen_printer': _kitchen.text.trim(),
-        'tax_bps': taxBps,
+      final saved = await ref.read(apiClientProvider).saveSettings({
+        'restaurant_name': name,
+        'contact_phone': _phone.text.trim(),
+        'address': _address.text.trim(),
         'currency': _currency,
+        'tax_bps': taxBps,
         'service_charge_mode': _serviceMode.name,
         'service_charge_bps': serviceBps,
+        'customer_printer': _selectedPrinter ?? '',
+        'kitchen_printer': _selectedPrinter ?? '',
       });
       ref.read(taxBpsProvider.notifier).state = taxBps;
       ref.read(currencyProvider.notifier).state = _currency;
       ref.read(serviceChargeModeProvider.notifier).state = _serviceMode;
       ref.read(serviceChargeBpsProvider.notifier).state = serviceBps;
-      setState(() => _dirty = false);
+      setState(() {
+        _loaded = saved.copyWith(
+          lanIp: _loaded?.lanIp ?? saved.lanIp,
+          port: _loaded?.port ?? saved.port,
+          lastSnapshotAt: _loaded?.lastSnapshotAt ?? saved.lastSnapshotAt,
+          hasBankQr: _bankQrBytes != null,
+        );
+        _dirty = false;
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Settings saved')));
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Save failed: $e')));
+    }
+  }
+
+  Future<Uint8List> _toPngBytes(Uint8List bytes) async {
+    final codec = await ui.instantiateImageCodec(bytes);
+    final frame = await codec.getNextFrame();
+    final image = frame.image;
+    try {
+      final bd = await image.toByteData(format: ui.ImageByteFormat.png);
+      if (bd == null) throw StateError('Could not encode QR as PNG');
+      return bd.buffer.asUint8List();
+    } finally {
+      image.dispose();
+    }
+  }
+
+  Future<void> _pickBankQr() async {
+    if (_qrBusy) return;
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.image,
+      withData: true,
+      allowMultiple: false,
+    );
+    final file = result?.files.single;
+    final bytes = file?.bytes;
+    if (bytes == null || bytes.isEmpty) return;
+    setState(() => _qrBusy = true);
+    try {
+      // Thermal printers only rasterize PNG — convert JPG/WEBP before upload.
+      final png = await _toPngBytes(bytes);
+      final saved = await ref.read(apiClientProvider).uploadBankQr(
+            bytes: png,
+            mime: 'image/png',
+          );
+      if (!mounted) return;
+      setState(() {
+        _loaded = saved.copyWith(
+          lanIp: _loaded?.lanIp ?? saved.lanIp,
+          port: _loaded?.port ?? saved.port,
+          lastSnapshotAt: _loaded?.lastSnapshotAt,
+        );
+        _bankQrBytes = png;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Bank QR saved — it will print on customer receipts')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('QR upload failed: $e')));
+    } finally {
+      if (mounted) setState(() => _qrBusy = false);
+    }
+  }
+
+  Future<void> _clearBankQr() async {
+    if (_qrBusy) return;
+    setState(() => _qrBusy = true);
+    try {
+      final saved = await ref.read(apiClientProvider).deleteBankQr();
+      if (!mounted) return;
+      setState(() {
+        _loaded = saved.copyWith(
+          lanIp: _loaded?.lanIp ?? saved.lanIp,
+          port: _loaded?.port ?? saved.port,
+          lastSnapshotAt: _loaded?.lastSnapshotAt,
+        );
+        _bankQrBytes = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not remove QR: $e')));
+    } finally {
+      if (mounted) setState(() => _qrBusy = false);
     }
   }
 
@@ -108,7 +232,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator());
     final settings = _loaded;
-    final pairing = settings == null ? '' : '${settings.lanIp}:${settings.port}';
+    final pairing = settings?.pairing?.isNotEmpty == true
+        ? settings!.pairing!
+        : settings == null
+            ? ''
+            : 'tillsync://pair?host_id=${Uri.encodeComponent(settings.hostId ?? '')}'
+                '&ip=${Uri.encodeComponent(settings.lanIp)}&port=${settings.port}';
     final q = widget.query.toLowerCase();
     bool show(String label) => q.isEmpty || label.toLowerCase().contains(q);
 
@@ -128,9 +257,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   builder: (context, constraints) {
                     final two = constraints.maxWidth >= 900;
                     final cards = [
-                      if (show('branding') || show('restaurant')) _brandingCard(),
+                      if (show('branding') || show('restaurant') || show('contact') || show('address') || q.isEmpty) _brandingCard(),
                       if (show('currency') || show('tax') || show('service') || show('payment') || q.isEmpty) _paymentsCard(),
-                      if (show('printer')) _printerCard(),
+                      if (show('printer') || show('receipt') || show('qr') || q.isEmpty) _printerCard(),
                       if (show('network') || show('pairing') || q.isEmpty) _networkCard(pairing),
                       if (show('backup') || q.isEmpty) _backupCard(settings?.lastSnapshotAt),
                     ];
@@ -139,7 +268,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         crossAxisCount: 2,
                         crossAxisSpacing: 16,
                         mainAxisSpacing: 16,
-                        childAspectRatio: 1.5,
+                        childAspectRatio: 1.15,
                         children: cards,
                       );
                     }
@@ -186,28 +315,48 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          const Row(
+            children: [
+              AppLogo(size: 72),
+              SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Logo prints on 80mm customer receipts (from assets/logo-transparent.png, 60% size).',
+                  style: TextStyle(color: TillColors.muted, fontSize: 12, height: 1.35),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
           TextField(
             controller: _name,
             onChanged: (_) => setState(() => _dirty = true),
-            decoration: const InputDecoration(labelText: 'Restaurant Name'),
+            maxLength: ValidationLimits.restaurantName,
+            decoration: const InputDecoration(labelText: 'Restaurant Name', counterText: ''),
           ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Container(
-                width: 72,
-                height: 72,
-                decoration: BoxDecoration(
-                  border: Border.all(color: TillColors.muted, style: BorderStyle.solid),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(Icons.image_outlined, color: TillColors.muted),
-              ),
-              const SizedBox(width: 12),
-              const Expanded(
-                child: Text('Recommended: 250×250px, B&W PNG.', style: TextStyle(color: TillColors.muted, fontSize: 12)),
-              ),
-            ],
+          const SizedBox(height: 12),
+          TextField(
+            controller: _phone,
+            onChanged: (_) => setState(() => _dirty = true),
+            keyboardType: TextInputType.phone,
+            maxLength: ValidationLimits.contactPhone,
+            decoration: const InputDecoration(
+              labelText: 'Contact phone',
+              hintText: '03296363486',
+              counterText: '',
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _address,
+            onChanged: (_) => setState(() => _dirty = true),
+            maxLines: 2,
+            maxLength: ValidationLimits.restaurantAddress,
+            decoration: const InputDecoration(
+              labelText: 'Address (on receipt)',
+              hintText: 'Near askari bank Burj Usman plaza Daulat Nagar',
+              counterText: '',
+            ),
           ),
         ],
       ),
@@ -289,35 +438,111 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Widget _printerCard() {
+    final printerValue = _printerNames.contains(_selectedPrinter) ? _selectedPrinter : null;
     return _card(
       icon: Icons.print_outlined,
-      title: 'Printer Configuration',
+      title: 'Printer & Receipt QR',
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TextField(
-            controller: _customer,
-            onChanged: (_) => setState(() => _dirty = true),
-            decoration: const InputDecoration(labelText: 'Customer Receipt Printer', hintText: 'tcp://192.168.1.50'),
+          const Text(
+            'Pick the POS thermal printer below (not Print to PDF). Kitchen tickets print on place/edit; the customer bill prints from Order booth.',
+            style: TextStyle(color: TillColors.muted, fontSize: 13, height: 1.35),
           ),
           const SizedBox(height: 12),
-          TextField(
-            controller: _kitchen,
-            onChanged: (_) => setState(() => _dirty = true),
-            decoration: const InputDecoration(labelText: 'Kitchen Ticket Printer', hintText: 'tcp://192.168.1.51'),
+          DropdownButtonFormField<String>(
+            value: printerValue,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Receipt printer',
+              helperText: 'Save settings after changing',
+            ),
+            items: [
+              for (final name in _printerNames)
+                DropdownMenuItem(value: name, child: Text(name, overflow: TextOverflow.ellipsis)),
+            ],
+            onChanged: (v) => setState(() {
+              _selectedPrinter = v;
+              _dirty = true;
+            }),
+          ),
+          if (_autoSelectedPrinter != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Auto-detected: $_autoSelectedPrinter',
+              style: const TextStyle(color: TillColors.muted, fontSize: 12),
+            ),
+          ],
+          const SizedBox(height: 16),
+          const Text('Bank payment QR', style: TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          const Text(
+            'Upload your bank / JazzCash / Easypaisa QR. If set, it prints large at the bottom of the customer bill for easy scanning. Leave empty to hide it.',
+            style: TextStyle(color: TillColors.muted, fontSize: 12, height: 1.35),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 120,
+                height: 120,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  border: Border.all(color: const Color(0x80C6C6CD)),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: _bankQrBytes == null
+                    ? const Center(
+                        child: Icon(Icons.qr_code_2, size: 40, color: TillColors.muted),
+                      )
+                    : Image.memory(_bankQrBytes!, fit: BoxFit.contain),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    FilledButton.tonalIcon(
+                      onPressed: _qrBusy ? null : _pickBankQr,
+                      icon: _qrBusy
+                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.upload_file, size: 18),
+                      label: Text(_bankQrBytes == null ? 'Upload bank QR' : 'Replace bank QR'),
+                    ),
+                    if (_bankQrBytes != null) ...[
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        onPressed: _qrBusy ? null : _clearBankQr,
+                        icon: const Icon(Icons.delete_outline, size: 18),
+                        label: const Text('Remove QR'),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
           ),
           Align(
             alignment: Alignment.centerRight,
             child: TextButton.icon(
               onPressed: () async {
                 try {
-                  await ref.read(apiClientProvider).testPrint();
+                  if (_dirty) await _save();
+                  final result = await ref.read(apiClientProvider).testPrint();
+                  if (!mounted) return;
+                  final printer = result['printer'] ?? _selectedPrinter ?? 'printer';
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Test print sent to $printer')),
+                  );
                 } catch (e) {
                   if (!mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Test print: $e')));
                 }
               },
-              icon: const Icon(Icons.settings, size: 16),
-              label: const Text('Test Print All'),
+              icon: const Icon(Icons.print, size: 16),
+              label: const Text('Test print'),
             ),
           ),
         ],
@@ -326,6 +551,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Widget _networkCard(String pairing) {
+    final hostId = _loaded?.hostId;
+    final shortId = (hostId != null && hostId.length >= 4)
+        ? hostId.substring(hostId.length - 4)
+        : hostId;
     return _card(
       icon: Icons.wifi_tethering,
       title: 'Network & Pairing',
@@ -333,10 +562,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         children: [
           _kv('Host LAN IP', _loaded?.lanIp ?? '—'),
           _kv('Port', '${_loaded?.port ?? 3000}'),
+          if (shortId != null && shortId.isNotEmpty) _kv('Host ID', '…$shortId'),
           const SizedBox(height: 12),
-          if (pairing.isNotEmpty)
-            QrImageView(data: pairing, size: 120),
-          Text(pairing.isEmpty ? 'Host offline' : 'Scan to Pair Tablet', style: const TextStyle(color: TillColors.muted, fontSize: 12)),
+          if (pairing.isNotEmpty) QrImageView(data: pairing, size: 120),
+          Text(
+            pairing.isEmpty
+                ? 'Host offline'
+                : 'First-time tablet setup: scan this QR. After that, tablets rediscover the host automatically when the IP changes.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: TillColors.muted, fontSize: 12, height: 1.35),
+          ),
         ],
       ),
     );

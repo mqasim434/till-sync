@@ -3,6 +3,7 @@ server/node_modules/
 server/dist/
 server/data/
 server/backups/
+server/logs/
 server/*.log
 npm-debug.log*
 

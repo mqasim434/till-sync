@@ -11,6 +11,7 @@ class AppPrefs {
   static const _name = 'user_name';
   static const _role = 'role';
   static const _host = 'host_base_url';
+  static const _hostId = 'host_id';
 
   static Future<AppPrefs> init() async {
     final prefs = await SharedPreferences.getInstance();
@@ -28,6 +29,7 @@ class AppPrefs {
               ? UserRole.waiter
               : null,
       hostBaseUrl: _prefs.getString(_host),
+      hostId: _prefs.getString(_hostId),
     );
   }
 
@@ -40,10 +42,11 @@ class AppPrefs {
       await _prefs.setString(_role, session.role!.name);
     }
     await _setOrRemove(_host, session.hostBaseUrl);
+    await _setOrRemove(_hostId, session.hostId);
   }
 
   Future<void> _setOrRemove(String key, String? value) async {
-    if (value == null) {
+    if (value == null || value.isEmpty) {
       await _prefs.remove(key);
     } else {
       await _prefs.setString(key, value);

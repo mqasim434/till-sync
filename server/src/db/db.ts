@@ -4,7 +4,15 @@ import { randomUUID } from 'node:crypto';
 import bcrypt from 'bcrypt';
 import Database from 'better-sqlite3';
 import type {
+  AttendanceDay,
+  AttendanceDayView,
   Category,
+  DiningTable,
+  DiningTableView,
+  Employee,
+  EmployeePublic,
+  FloorPlan,
+  Hall,
   HostSettings,
   Order,
   OrderItem,
@@ -12,6 +20,8 @@ import type {
   OrderWithItems,
   Product,
   PublicUser,
+  SalarySlip,
+  SalarySlipView,
   StockMovement,
   User,
   UserRole,
@@ -62,15 +72,15 @@ function migrate(): void {
     `);
   }
 
-  const schemaSql = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
-  db.exec(schemaSql);
+    const schemaSql = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
+    db.exec(schemaSql);
 
-  if (!row) {
-    db.prepare('INSERT INTO schema_version (version) VALUES (?)').run(SCHEMA_VERSION);
-  } else {
-    db.prepare('UPDATE schema_version SET version = ?').run(SCHEMA_VERSION);
+    if (!row) {
+      db.prepare('INSERT INTO schema_version (version) VALUES (?)').run(SCHEMA_VERSION);
+    } else {
+      db.prepare('UPDATE schema_version SET version = ?').run(SCHEMA_VERSION);
+    }
   }
-}
 
 function columnExists(table: string, column: string): boolean {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
@@ -110,8 +120,97 @@ function ensureColumns(): void {
   if (!columnExists('orders', 'service_charge_cents')) {
     db.exec(`ALTER TABLE orders ADD COLUMN service_charge_cents INTEGER NOT NULL DEFAULT 0`);
   }
+  if (!columnExists('orders', 'order_type')) {
+    db.exec(`ALTER TABLE orders ADD COLUMN order_type TEXT NOT NULL DEFAULT 'dine_in'`);
+  }
+  if (!columnExists('orders', 'table_id')) {
+    db.exec(`ALTER TABLE orders ADD COLUMN table_id TEXT`);
+  }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS halls (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS dining_tables (
+      id TEXT PRIMARY KEY,
+      hall_id TEXT NOT NULL REFERENCES halls(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      UNIQUE(hall_id, name)
+    );
+    CREATE INDEX IF NOT EXISTS idx_dining_tables_hall_id ON dining_tables(hall_id);
+  `);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS employees (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      phone TEXT,
+      email TEXT,
+      job_title TEXT,
+      joining_date TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1,
+      notes TEXT,
+      fingerprint_template TEXT,
+      fingerprint_enrolled_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_employees_name ON employees(name);
+    CREATE TABLE IF NOT EXISTS attendance_days (
+      id TEXT PRIMARY KEY,
+      employee_id TEXT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+      day_key TEXT NOT NULL,
+      check_in_at TEXT,
+      check_out_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(employee_id, day_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_attendance_days_day ON attendance_days(day_key);
+    CREATE INDEX IF NOT EXISTS idx_attendance_days_employee ON attendance_days(employee_id);
+    CREATE TABLE IF NOT EXISTS salary_slips (
+      id TEXT PRIMARY KEY,
+      employee_id TEXT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+      from_date TEXT NOT NULL,
+      to_date TEXT NOT NULL,
+      hourly_rate_cents INTEGER NOT NULL,
+      total_minutes INTEGER NOT NULL,
+      days_worked INTEGER NOT NULL DEFAULT 0,
+      gross_cents INTEGER NOT NULL,
+      generated_at TEXT NOT NULL,
+      generated_by_user_id TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_salary_slips_employee ON salary_slips(employee_id);
+  `);
+  if (!columnExists('salary_slips', 'days_worked')) {
+    db.exec(`ALTER TABLE salary_slips ADD COLUMN days_worked INTEGER NOT NULL DEFAULT 0`);
+  }
   dropStaffProductForeignKeys();
+  // Must run AFTER FK rebuild — that rebuild used to drop these columns.
+  ensurePaymentColumns();
   backfillDisplayNumbers();
+}
+
+function ensurePaymentColumns(): void {
+  if (!columnExists('orders', 'paid_at')) {
+    db.exec(`ALTER TABLE orders ADD COLUMN paid_at TEXT`);
+  }
+  if (!columnExists('orders', 'payment_status')) {
+    db.exec(`ALTER TABLE orders ADD COLUMN payment_status TEXT NOT NULL DEFAULT 'unpaid'`);
+    // Preserve historical sales: bills already printed count as paid.
+    db.exec(`
+      UPDATE orders
+      SET payment_status = 'paid',
+          paid_at = COALESCE(printed_at, created_at)
+      WHERE status != 'cancelled'
+        AND printed_at IS NOT NULL
+    `);
+  }
 }
 
 function hasForeignKey(table: string, column: string): boolean {
@@ -127,11 +226,40 @@ function dropStaffProductForeignKeys(): void {
   db.pragma('foreign_keys = OFF');
   const tx = db.transaction(() => {
     if (ordersFk) {
+      const hasPayment = columnExists('orders', 'payment_status');
+      const hasPaidAt = columnExists('orders', 'paid_at');
+      const hasTableId = columnExists('orders', 'table_id');
+      const hasService = columnExists('orders', 'service_charge_cents');
+      const hasOrderType = columnExists('orders', 'order_type');
+      const hasSource = columnExists('orders', 'source');
+      const hasDayKey = columnExists('orders', 'day_key');
+      const hasDisplayNo = columnExists('orders', 'display_no');
+      const paymentExpr = hasPayment
+        ? `CASE
+             WHEN LOWER(COALESCE(payment_status, '')) = 'paid' THEN 'paid'
+             WHEN LOWER(COALESCE(payment_status, '')) = 'unpaid' THEN 'unpaid'
+             WHEN status != 'cancelled' AND printed_at IS NOT NULL THEN 'paid'
+             ELSE 'unpaid'
+           END`
+        : `CASE
+             WHEN status != 'cancelled' AND printed_at IS NOT NULL THEN 'paid'
+             ELSE 'unpaid'
+           END`;
+      const paidAtExpr = hasPaidAt
+        ? `COALESCE(paid_at, CASE WHEN printed_at IS NOT NULL THEN printed_at ELSE NULL END)`
+        : `CASE WHEN printed_at IS NOT NULL THEN printed_at ELSE NULL END`;
+      const tableIdExpr = hasTableId ? 'table_id' : 'NULL';
+      const serviceExpr = hasService ? 'COALESCE(service_charge_cents, 0)' : '0';
+      const orderTypeExpr = hasOrderType ? `COALESCE(order_type, 'dine_in')` : `'dine_in'`;
+      const sourceExpr = hasSource ? `COALESCE(source, 'tablet')` : `'tablet'`;
+      const dayKeyExpr = hasDayKey ? 'day_key' : 'NULL';
+      const displayNoExpr = hasDisplayNo ? 'display_no' : 'NULL';
       db.exec(`
         CREATE TABLE orders_new (
           id TEXT PRIMARY KEY,
           placed_by_user_id TEXT NOT NULL,
           table_number TEXT,
+          table_id TEXT,
           status TEXT NOT NULL,
           total_cents INTEGER NOT NULL,
           service_charge_cents INTEGER NOT NULL DEFAULT 0,
@@ -142,25 +270,36 @@ function dropStaffProductForeignKeys(): void {
           printed_at TEXT,
           synced_at TEXT,
           source TEXT NOT NULL DEFAULT 'tablet',
+          order_type TEXT NOT NULL DEFAULT 'dine_in',
+          payment_status TEXT NOT NULL DEFAULT 'unpaid',
+          paid_at TEXT,
           day_key TEXT,
           display_no INTEGER
         );
         INSERT INTO orders_new (
-          id, placed_by_user_id, table_number, status, total_cents, service_charge_cents, note,
-          created_at, cancelled_at, cancelled_by_user_id, printed_at, synced_at, source, day_key, display_no
+          id, placed_by_user_id, table_number, table_id, status, total_cents, service_charge_cents, note,
+          created_at, cancelled_at, cancelled_by_user_id, printed_at, synced_at, source, order_type,
+          payment_status, paid_at, day_key, display_no
         )
         SELECT
-          id, placed_by_user_id, table_number, status, total_cents,
-          COALESCE(service_charge_cents, 0), note,
-          created_at, cancelled_at, cancelled_by_user_id, printed_at, synced_at, source, day_key, display_no
+          id, placed_by_user_id, table_number, ${tableIdExpr}, status, total_cents,
+          ${serviceExpr}, note,
+          created_at, cancelled_at, cancelled_by_user_id, printed_at, synced_at, ${sourceExpr},
+          ${orderTypeExpr},
+          ${paymentExpr},
+          ${paidAtExpr},
+          ${dayKeyExpr}, ${displayNoExpr}
         FROM orders;
         DROP TABLE orders;
         ALTER TABLE orders_new RENAME TO orders;
         CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders(created_at);
         CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
+        CREATE INDEX IF NOT EXISTS idx_orders_day_key ON orders(day_key);
       `);
     }
     if (itemsFk) {
+      const hasVariant = columnExists('order_items', 'variant_name');
+      const variantSelect = hasVariant ? 'variant_name' : 'NULL';
       db.exec(`
         CREATE TABLE order_items_new (
           id TEXT PRIMARY KEY,
@@ -171,7 +310,7 @@ function dropStaffProductForeignKeys(): void {
           variant_name TEXT
         );
         INSERT INTO order_items_new (id, order_id, product_id, qty, unit_price_cents, variant_name)
-        SELECT id, order_id, product_id, qty, unit_price_cents, variant_name FROM order_items;
+        SELECT id, order_id, product_id, qty, unit_price_cents, ${variantSelect} FROM order_items;
         DROP TABLE order_items;
         ALTER TABLE order_items_new RENAME TO order_items;
         CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items(order_id);
@@ -229,7 +368,12 @@ function seedSettings(): void {
   const insert = db.prepare(
     `INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)`,
   );
-  insert.run('restaurant_name', process.env.LOCATION_NAME ?? 'The Daily Grind');
+  insert.run('restaurant_name', process.env.LOCATION_NAME ?? 'Jugnoo Sajji');
+  insert.run('contact_phone', '03296363486');
+  insert.run(
+    'address',
+    'Jugnoo Sajji Near askari bank Burj Usman plaza Daulat Nagar',
+  );
   insert.run('customer_printer', process.env.CUSTOMER_PRINTER ?? process.env.PRINTER_INTERFACE ?? '');
   insert.run('kitchen_printer', process.env.KITCHEN_PRINTER ?? process.env.PRINTER_INTERFACE ?? '');
   insert.run('tax_bps', '0');
@@ -237,101 +381,17 @@ function seedSettings(): void {
   insert.run('service_charge_mode', 'manual');
   insert.run('service_charge_bps', '0');
   db.prepare(`UPDATE settings SET value = '0' WHERE key = 'tax_bps' AND value = '800'`).run();
-}
-
-function seedProductsIfEmpty(): void {
-  const count = db.prepare('SELECT COUNT(*) as c FROM products').get() as { c: number };
-  if (count.c > 0) return;
-
-  const now = new Date().toISOString();
-  const insert = db.prepare(`
-    INSERT INTO products (
-      id, name, sku, price_cents, stock_qty, category, description, image_url, available, updated_at
-    ) VALUES (
-      @id, @name, @sku, @price_cents, @stock_qty, @category, @description, @image_url, 1, @updated_at
-    )
-  `);
-
-  const seed: Array<{
-    name: string;
-    sku: string;
-    price_cents: number;
-    stock_qty: number;
-    category: string;
-    description: string;
-    image_url: string;
-  }> = [
-    {
-      name: 'Classic Beef Burger',
-      sku: 'BRG-001',
-      price_cents: 1450,
-      stock_qty: 48,
-      category: 'Mains',
-      description: '8oz patty, cheddar, house sauce, brioche bun.',
-      image_url: 'assets/menu/beef-burger.jpeg',
-    },
-    {
-      name: 'Caesar Salad',
-      sku: 'STR-001',
-      price_cents: 1200,
-      stock_qty: 32,
-      category: 'Starters',
-      description: 'Romaine, croutons, parmesan, classic dressing.',
-      image_url: 'assets/menu/caesar-salad.jpeg',
-    },
-    {
-      name: 'House IPA Draft',
-      sku: 'DRK-001',
-      price_cents: 750,
-      stock_qty: 80,
-      category: 'Drinks',
-      description: 'Crisp house IPA, served cold in a pint.',
-      image_url: 'assets/menu/house-ipa.jpeg',
-    },
-    {
-      name: 'NY Cheesecake',
-      sku: 'DST-001',
-      price_cents: 900,
-      stock_qty: 18,
-      category: 'Desserts',
-      description: 'New York style slice with strawberry glaze.',
-      image_url: 'assets/menu/cheesecake.jpeg',
-    },
-    {
-      name: 'Truffle Risotto',
-      sku: 'MNS-002',
-      price_cents: 2200,
-      stock_qty: 20,
-      category: 'Mains',
-      description: 'Creamy arborio rice, mushrooms, shaved truffle.',
-      image_url: 'assets/menu/truffle-risotto.jpeg',
-    },
-    {
-      name: 'Garlic Fries',
-      sku: 'SID-001',
-      price_cents: 550,
-      stock_qty: 60,
-      category: 'Starters',
-      description: 'Crispy fries, garlic butter, parsley.',
-      image_url: 'assets/menu/beef-burger.jpeg',
-    },
-    {
-      name: 'Sparkling Water',
-      sku: 'DRK-002',
-      price_cents: 300,
-      stock_qty: 72,
-      category: 'Drinks',
-      description: 'Chilled sparkling mineral water.',
-      image_url: 'assets/menu/house-ipa.jpeg',
-    },
-  ];
-
-  const tx = db.transaction(() => {
-    for (const p of seed) {
-      insert.run({ ...p, id: randomUUID(), updated_at: now });
-    }
-  });
-  tx();
+  db.prepare(
+    `UPDATE settings SET value = 'Jugnoo Sajji' WHERE key = 'restaurant_name' AND value IN ('The Daily Grind', 'TillSync', '')`,
+  ).run();
+  // Fill contact/address if missing or blank from older installs.
+  db.prepare(
+    `UPDATE settings SET value = '03296363486' WHERE key = 'contact_phone' AND (value IS NULL OR value = '')`,
+  ).run();
+  db.prepare(
+    `UPDATE settings SET value = 'Jugnoo Sajji Near askari bank Burj Usman plaza Daulat Nagar'
+     WHERE key = 'address' AND (value IS NULL OR value = '')`,
+  ).run();
 }
 
 export function seedAdminIfEmpty(): string | null {
@@ -373,34 +433,14 @@ export function seedAdminIfEmpty(): string | null {
   return null;
 }
 
-function seedCategoriesIfEmpty(): void {
-  const count = db.prepare('SELECT COUNT(*) as c FROM categories').get() as { c: number };
-  if (count.c > 0) return;
-  const fromProducts = db
-    .prepare(
-      `SELECT DISTINCT category AS name FROM products
-       WHERE deleted = 0 AND category IS NOT NULL AND trim(category) != ''
-       ORDER BY category`,
-    )
-    .all() as Array<{ name: string }>;
-  const names = new Set<string>(['Mains', 'Starters', 'Drinks', 'Desserts']);
-  for (const row of fromProducts) names.add(row.name);
-  const now = new Date().toISOString();
-  const insert = db.prepare(
-    `INSERT INTO categories (id, name, sort_order, created_at) VALUES (?, ?, ?, ?)`,
-  );
-  let order = 0;
-  for (const name of names) {
-    insert.run(randomUUID(), name, order, now);
-    order += 1;
-  }
-}
-
+try {
 migrate();
-ensureColumns();
-seedSettings();
-seedProductsIfEmpty();
-seedCategoriesIfEmpty();
+  ensureColumns();
+  seedSettings();
+} catch (err) {
+  console.error('[db] startup migration failed — host cannot start safely:', err);
+  throw err;
+}
 
 function getExisting<T>(table: string, id: string): T | undefined {
   return db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(id) as T | undefined;
@@ -522,10 +562,175 @@ export const categories = {
   },
 };
 
+export const halls = {
+  list(): Hall[] {
+    return db.prepare('SELECT * FROM halls ORDER BY sort_order, name').all() as Hall[];
+  },
+
+  getById(id: string): Hall | undefined {
+    return getExisting<Hall>('halls', id);
+  },
+
+  getByName(name: string): Hall | undefined {
+    return db.prepare('SELECT * FROM halls WHERE lower(name) = lower(?)').get(name) as Hall | undefined;
+  },
+
+  insert(name: string): Hall {
+    const max = db.prepare('SELECT COALESCE(MAX(sort_order), -1) as m FROM halls').get() as { m: number };
+    const row: Hall = {
+      id: randomUUID(),
+      name,
+      sort_order: max.m + 1,
+      active: 1,
+      created_at: new Date().toISOString(),
+    };
+    db.prepare(
+      `INSERT INTO halls (id, name, sort_order, active, created_at) VALUES (@id, @name, @sort_order, @active, @created_at)`,
+    ).run(row);
+    return row;
+  },
+
+  update(id: string, patch: { name?: string; active?: boolean }): Hall | undefined {
+    const existing = halls.getById(id);
+    if (!existing) return undefined;
+    const name = patch.name?.trim() || existing.name;
+    const active = patch.active === undefined ? existing.active : patch.active ? 1 : 0;
+    db.prepare('UPDATE halls SET name = ?, active = ? WHERE id = ?').run(name, active, id);
+    return halls.getById(id);
+  },
+
+  remove(id: string): boolean {
+    const existing = halls.getById(id);
+    if (!existing) return false;
+    db.prepare('DELETE FROM dining_tables WHERE hall_id = ?').run(id);
+    db.prepare('DELETE FROM halls WHERE id = ?').run(id);
+    return true;
+  },
+};
+
+export const diningTables = {
+  list(): DiningTable[] {
+    return db
+      .prepare('SELECT * FROM dining_tables ORDER BY hall_id, sort_order, name')
+      .all() as DiningTable[];
+  },
+
+  getById(id: string): DiningTable | undefined {
+    return getExisting<DiningTable>('dining_tables', id);
+  },
+
+  getByHallAndName(hallId: string, name: string): DiningTable | undefined {
+    return db
+      .prepare('SELECT * FROM dining_tables WHERE hall_id = ? AND lower(name) = lower(?)')
+      .get(hallId, name) as DiningTable | undefined;
+  },
+
+  insert(hallId: string, name: string): DiningTable {
+    if (!halls.getById(hallId)) throw new Error('Hall not found');
+    const max = db
+      .prepare('SELECT COALESCE(MAX(sort_order), -1) as m FROM dining_tables WHERE hall_id = ?')
+      .get(hallId) as { m: number };
+    const row: DiningTable = {
+      id: randomUUID(),
+      hall_id: hallId,
+      name,
+      sort_order: max.m + 1,
+      active: 1,
+      created_at: new Date().toISOString(),
+    };
+    db.prepare(
+      `INSERT INTO dining_tables (id, hall_id, name, sort_order, active, created_at)
+       VALUES (@id, @hall_id, @name, @sort_order, @active, @created_at)`,
+    ).run(row);
+    return row;
+  },
+
+  update(id: string, patch: { name?: string; active?: boolean; hall_id?: string }): DiningTable | undefined {
+    const existing = diningTables.getById(id);
+    if (!existing) return undefined;
+    const hallId = patch.hall_id ?? existing.hall_id;
+    if (!halls.getById(hallId)) throw new Error('Hall not found');
+    const name = patch.name?.trim() || existing.name;
+    const active = patch.active === undefined ? existing.active : patch.active ? 1 : 0;
+    db.prepare('UPDATE dining_tables SET hall_id = ?, name = ?, active = ? WHERE id = ?').run(
+      hallId,
+      name,
+      active,
+      id,
+    );
+    return diningTables.getById(id);
+  },
+
+  remove(id: string): boolean {
+    const existing = diningTables.getById(id);
+    if (!existing) return false;
+    db.prepare('DELETE FROM dining_tables WHERE id = ?').run(id);
+    return true;
+  },
+
+  occupiedMap(): Map<string, string> {
+    const rows = db
+      .prepare(
+        `SELECT id, table_id, table_number FROM orders
+         WHERE status != 'cancelled'
+           AND printed_at IS NULL
+           AND COALESCE(order_type, 'dine_in') = 'dine_in'
+           AND (
+             (table_id IS NOT NULL AND table_id != '')
+             OR (table_number IS NOT NULL AND table_number != '')
+           )`,
+      )
+      .all() as Array<{ id: string; table_id: string | null; table_number: string | null }>;
+    const map = new Map<string, string>();
+    for (const row of rows) {
+      if (row.table_id) map.set(row.table_id, row.id);
+    }
+    // Fallback match by label when older orders lack table_id.
+    const allTables = diningTables.list();
+    for (const row of rows) {
+      if (row.table_id || !row.table_number) continue;
+      const label = row.table_number.replace(/^T/i, '').trim().toLowerCase();
+      const match = allTables.find((t) => t.name.toLowerCase() === label);
+      if (match && !map.has(match.id)) map.set(match.id, row.id);
+    }
+    return map;
+  },
+
+  /** Clear table assignment from the open order occupying this table. */
+  release(tableId: string): { released: boolean; order_id: string | null } {
+    const occupied = diningTables.occupiedMap();
+    const orderId = occupied.get(tableId) ?? null;
+    if (!orderId) return { released: false, order_id: null };
+    db.prepare(
+      `UPDATE orders SET table_id = NULL, table_number = NULL
+       WHERE id = ? AND status != 'cancelled' AND printed_at IS NULL`,
+    ).run(orderId);
+    return { released: true, order_id: orderId };
+  },
+
+  listWithStatus(): DiningTableView[] {
+    const occupied = diningTables.occupiedMap();
+    const hallNames = new Map(halls.list().map((h) => [h.id, h.name]));
+    return diningTables.list().map((t) => ({
+      ...t,
+      hall_name: hallNames.get(t.hall_id),
+      occupied: occupied.has(t.id),
+      occupied_by_order_id: occupied.get(t.id) ?? null,
+    }));
+  },
+};
+
+export function getFloorPlan(): FloorPlan {
+  return {
+    halls: halls.list(),
+    tables: diningTables.listWithStatus(),
+  };
+}
+
 export const products = {
   list(): Product[] {
     return db
-      .prepare('SELECT * FROM products WHERE deleted = 0 ORDER BY category, name')
+      .prepare('SELECT * FROM products WHERE deleted = 0 ORDER BY updated_at ASC, name ASC')
       .all() as Product[];
   },
 
@@ -592,20 +797,39 @@ export const orders = {
   insertIdempotent(order: Order): { row: Order; inserted: boolean } {
     const existing = getExisting<Order>('orders', order.id);
     if (existing) return { row: existing, inserted: false };
+    // Guard against older DBs / FK rebuilds that dropped payment columns.
+    ensurePaymentColumns();
     const dayKey = localDayKey(order.created_at);
     const displayNo = nextDisplayNo(dayKey);
     const row = { ...order, day_key: dayKey, display_no: displayNo };
+    try {
     db.prepare(`
-      INSERT INTO orders (
-        id, placed_by_user_id, table_number, status, total_cents, service_charge_cents, note,
-        created_at, cancelled_at, cancelled_by_user_id, printed_at, synced_at, source,
-        day_key, display_no
-      ) VALUES (
-        @id, @placed_by_user_id, @table_number, @status, @total_cents, @service_charge_cents, @note,
-        @created_at, @cancelled_at, @cancelled_by_user_id, @printed_at, @synced_at, @source,
-        @day_key, @display_no
-      )
-    `).run({ ...row, service_charge_cents: order.service_charge_cents ?? 0 });
+        INSERT INTO orders (
+          id, placed_by_user_id, table_number, table_id, status, total_cents, service_charge_cents, note,
+          created_at, cancelled_at, cancelled_by_user_id, printed_at, synced_at, source, order_type,
+          payment_status, paid_at, day_key, display_no
+        ) VALUES (
+          @id, @placed_by_user_id, @table_number, @table_id, @status, @total_cents, @service_charge_cents, @note,
+          @created_at, @cancelled_at, @cancelled_by_user_id, @printed_at, @synced_at, @source, @order_type,
+          @payment_status, @paid_at, @day_key, @display_no
+        )
+      `).run({
+        ...row,
+        table_id: order.table_id ?? null,
+        service_charge_cents: order.service_charge_cents ?? 0,
+        order_type: order.order_type === 'takeaway' || order.order_type === 'delivery' ? order.order_type : 'dine_in',
+        payment_status: order.payment_status === 'paid' ? 'paid' : 'unpaid',
+        paid_at: order.paid_at ?? null,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error('[db] order insert failed:', message);
+      throw new Error(
+        message.includes('no such column')
+          ? 'Host database is outdated. Restart TillSync so the host can migrate, then place the order again.'
+          : `Could not save order: ${message}`,
+      );
+    }
     return { row: orders.getById(order.id)!, inserted: true };
   },
 
@@ -614,6 +838,29 @@ export const orders = {
       new Date().toISOString(),
       id,
     );
+  },
+
+  markPaid(id: string): Order | undefined {
+    const existing = orders.getById(id);
+    if (!existing || existing.status === 'cancelled') return undefined;
+    if (existing.payment_status === 'paid') return existing;
+    const now = new Date().toISOString();
+    db.prepare(
+      `UPDATE orders SET payment_status = 'paid', paid_at = ? WHERE id = ? AND status != 'cancelled'`,
+    ).run(now, id);
+    return orders.getById(id);
+  },
+
+  setServiceCharge(id: string, serviceChargeCents: number): Order | undefined {
+    const existing = orders.getById(id);
+    if (!existing || existing.status === 'cancelled') return undefined;
+    const nextService = Math.max(0, Math.round(serviceChargeCents));
+    const prevService = existing.service_charge_cents ?? 0;
+    const nextTotal = Math.max(0, existing.total_cents - prevService + nextService);
+    db.prepare(
+      `UPDATE orders SET service_charge_cents = ?, total_cents = ? WHERE id = ? AND status != 'cancelled'`,
+    ).run(nextService, nextTotal, id);
+    return orders.getById(id);
   },
 
   markSynced(id: string): void {
@@ -638,6 +885,50 @@ export const orders = {
       .all(fromIso, toIso) as Order[];
     return rows.map((order) => hydrateOrder(order));
   },
+
+  /** Prefer this over created_at ranges — day_key is local calendar day (PKT-safe). */
+  listByDayKey(dayKey: string): OrderWithItems[] {
+    const rows = db
+      .prepare(`SELECT * FROM orders WHERE day_key = ? ORDER BY created_at DESC`)
+      .all(dayKey) as Order[];
+    return rows.map((order) => hydrateOrder(order));
+  },
+
+  listByDayKeyRange(fromDay: string, toDay: string): OrderWithItems[] {
+    const rows = db
+      .prepare(
+        `SELECT * FROM orders WHERE day_key >= ? AND day_key <= ? ORDER BY created_at DESC`,
+      )
+      .all(fromDay, toDay) as Order[];
+    return rows.map((order) => hydrateOrder(order));
+  },
+
+  updatePending(
+    id: string,
+    patch: {
+      table_number: string | null;
+      table_id: string | null;
+      note: string | null;
+      total_cents: number;
+      order_type: 'dine_in' | 'takeaway' | 'delivery';
+    },
+  ): Order | undefined {
+    const existing = orders.getById(id);
+    if (!existing || existing.status === 'cancelled' || existing.printed_at) return undefined;
+    db.prepare(
+      `UPDATE orders
+       SET table_number = ?, table_id = ?, note = ?, total_cents = ?, order_type = ?, service_charge_cents = 0
+       WHERE id = ? AND status != 'cancelled' AND printed_at IS NULL`,
+    ).run(
+      patch.table_number,
+      patch.table_id,
+      patch.note,
+      patch.total_cents,
+      patch.order_type,
+      id,
+    );
+    return orders.getById(id);
+  },
 };
 
 export const orderItems = {
@@ -652,14 +943,22 @@ export const orderItems = {
       .all(orderId) as OrderItemView[];
   },
 
-  insertIdempotent(item: OrderItem): OrderItem {
-    const existing = getExisting<OrderItem>('order_items', item.id);
-    if (existing) return existing;
+  deleteByOrder(orderId: string): void {
+    db.prepare('DELETE FROM order_items WHERE order_id = ?').run(orderId);
+  },
+
+  insert(item: OrderItem): OrderItem {
     db.prepare(`
       INSERT INTO order_items (id, order_id, product_id, qty, unit_price_cents, variant_name)
       VALUES (@id, @order_id, @product_id, @qty, @unit_price_cents, @variant_name)
     `).run({ ...item, variant_name: item.variant_name ?? null });
     return getExisting<OrderItem>('order_items', item.id)!;
+  },
+
+  insertIdempotent(item: OrderItem): OrderItem {
+    const existing = getExisting<OrderItem>('order_items', item.id);
+    if (existing) return existing;
+    return orderItems.insert(item);
   },
 };
 
@@ -679,12 +978,26 @@ export const stockMovements = {
   },
 };
 
+function settingsMap(): Record<string, string> {
+  const rows = db.prepare('SELECT key, value FROM settings').all() as Array<{ key: string; value: string }>;
+  return Object.fromEntries(rows.map((r) => [r.key, r.value]));
+}
+
+function upsertSetting(key: string, value: string): void {
+  db.prepare(
+    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+  ).run(key, value);
+}
+
 export const settings = {
   get(): HostSettings {
-    const rows = db.prepare('SELECT key, value FROM settings').all() as Array<{ key: string; value: string }>;
-    const map = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+    const map = settingsMap();
     return {
-      restaurant_name: map.restaurant_name ?? 'The Daily Grind',
+      restaurant_name: map.restaurant_name ?? 'Jugnoo Sajji',
+      contact_phone: map.contact_phone ?? '03296363486',
+      address:
+        map.address ??
+        'Jugnoo Sajji Near askari bank Burj Usman plaza Daulat Nagar',
       customer_printer: map.customer_printer ?? '',
       kitchen_printer: map.kitchen_printer ?? '',
       tax_bps: Number(map.tax_bps ?? 0),
@@ -694,17 +1007,32 @@ export const settings = {
     };
   },
 
+  /** Stable venue identity — generated once, never regenerated on restart. */
+  ensureHostId(): string {
+    const map = settingsMap();
+    const existing = (map.host_id ?? '').trim();
+    if (existing.length > 0) return existing;
+    const id = randomUUID();
+    upsertSetting('host_id', id);
+    return id;
+  },
+
+  getHostId(): string {
+    return settings.ensureHostId();
+  },
+
   set(patch: Partial<HostSettings>): HostSettings {
     const current = settings.get();
     const next: HostSettings = { ...current, ...patch };
-    const upsert = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
-    upsert.run('restaurant_name', next.restaurant_name);
-    upsert.run('customer_printer', next.customer_printer);
-    upsert.run('kitchen_printer', next.kitchen_printer);
-    upsert.run('tax_bps', String(next.tax_bps));
-    upsert.run('currency', next.currency);
-    upsert.run('service_charge_mode', next.service_charge_mode);
-    upsert.run('service_charge_bps', String(next.service_charge_bps));
+    upsertSetting('restaurant_name', next.restaurant_name);
+    upsertSetting('contact_phone', next.contact_phone);
+    upsertSetting('address', next.address);
+    upsertSetting('customer_printer', next.customer_printer);
+    upsertSetting('kitchen_printer', next.kitchen_printer);
+    upsertSetting('tax_bps', String(next.tax_bps));
+    upsertSetting('currency', next.currency);
+    upsertSetting('service_charge_mode', next.service_charge_mode);
+    upsertSetting('service_charge_bps', String(next.service_charge_bps));
     return next;
   },
 };
@@ -718,6 +1046,319 @@ export function hydrateOrder(order: Order): OrderWithItems {
     placed_by_name: placer?.name,
   };
 }
+
+function toEmployeePublic(row: Employee): EmployeePublic {
+  const { fingerprint_template: _t, ...rest } = row;
+  return {
+    ...rest,
+    fingerprint_enrolled: Boolean(row.fingerprint_template && row.fingerprint_template.length > 0),
+  };
+}
+
+function localDayKeyFromDate(d = new Date()): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function workedMinutes(checkIn: string | null, checkOut: string | null): number {
+  if (!checkIn || !checkOut) return 0;
+  const a = Date.parse(checkIn);
+  const b = Date.parse(checkOut);
+  if (!Number.isFinite(a) || !Number.isFinite(b) || b <= a) return 0;
+  return Math.round((b - a) / 60000);
+}
+
+export const employees = {
+  list(activeOnly = false): EmployeePublic[] {
+    const rows = (
+      activeOnly
+        ? db.prepare('SELECT * FROM employees WHERE active = 1 ORDER BY name').all()
+        : db.prepare('SELECT * FROM employees ORDER BY name').all()
+    ) as Employee[];
+    return rows.map(toEmployeePublic);
+  },
+
+  getById(id: string): Employee | undefined {
+    return getExisting<Employee>('employees', id);
+  },
+
+  getPublic(id: string): EmployeePublic | undefined {
+    const row = employees.getById(id);
+    return row ? toEmployeePublic(row) : undefined;
+  },
+
+  findByFingerprint(template: string): Employee | undefined {
+    if (!template) return undefined;
+    return db
+      .prepare('SELECT * FROM employees WHERE fingerprint_template = ? AND active = 1')
+      .get(template) as Employee | undefined;
+  },
+
+  create(input: {
+    name: string;
+    phone?: string | null;
+    email?: string | null;
+    job_title?: string | null;
+    joining_date: string;
+    notes?: string | null;
+    active?: boolean;
+  }): EmployeePublic {
+    const now = new Date().toISOString();
+    const row: Employee = {
+      id: randomUUID(),
+      name: input.name.trim(),
+      phone: input.phone?.trim() || null,
+      email: input.email?.trim() || null,
+      job_title: input.job_title?.trim() || null,
+      joining_date: input.joining_date,
+      active: input.active === false ? 0 : 1,
+      notes: input.notes?.trim() || null,
+      fingerprint_template: null,
+      fingerprint_enrolled_at: null,
+      created_at: now,
+      updated_at: now,
+    };
+    db.prepare(`
+      INSERT INTO employees (
+        id, name, phone, email, job_title, joining_date, active, notes,
+        fingerprint_template, fingerprint_enrolled_at, created_at, updated_at
+      ) VALUES (
+        @id, @name, @phone, @email, @job_title, @joining_date, @active, @notes,
+        @fingerprint_template, @fingerprint_enrolled_at, @created_at, @updated_at
+      )
+    `).run(row);
+    return toEmployeePublic(row);
+  },
+
+  update(
+    id: string,
+    patch: Partial<{
+      name: string;
+      phone: string | null;
+      email: string | null;
+      job_title: string | null;
+      joining_date: string;
+      notes: string | null;
+      active: boolean;
+    }>,
+  ): EmployeePublic {
+    const existing = employees.getById(id);
+    if (!existing) throw new Error('Employee not found');
+    const next: Employee = {
+      ...existing,
+      name: patch.name?.trim() ?? existing.name,
+      phone: patch.phone !== undefined ? patch.phone?.trim() || null : existing.phone,
+      email: patch.email !== undefined ? patch.email?.trim() || null : existing.email,
+      job_title: patch.job_title !== undefined ? patch.job_title?.trim() || null : existing.job_title,
+      joining_date: patch.joining_date ?? existing.joining_date,
+      notes: patch.notes !== undefined ? patch.notes?.trim() || null : existing.notes,
+      active: patch.active === undefined ? existing.active : patch.active ? 1 : 0,
+      updated_at: new Date().toISOString(),
+    };
+    db.prepare(`
+      UPDATE employees SET
+        name = @name, phone = @phone, email = @email, job_title = @job_title,
+        joining_date = @joining_date, active = @active, notes = @notes, updated_at = @updated_at
+      WHERE id = @id
+    `).run(next);
+    return toEmployeePublic(next);
+  },
+
+  enrollFingerprint(id: string, template: string): EmployeePublic {
+    const existing = employees.getById(id);
+    if (!existing) throw new Error('Employee not found');
+    const trimmed = template.trim();
+    if (!trimmed) throw new Error('Fingerprint template required');
+    const clash = db
+      .prepare('SELECT id FROM employees WHERE fingerprint_template = ? AND id != ?')
+      .get(trimmed, id) as { id: string } | undefined;
+    if (clash) throw new Error('This fingerprint is already enrolled to another staff member');
+    const now = new Date().toISOString();
+    db.prepare(`
+      UPDATE employees SET fingerprint_template = ?, fingerprint_enrolled_at = ?, updated_at = ?
+      WHERE id = ?
+    `).run(trimmed, now, now, id);
+    return employees.getPublic(id)!;
+  },
+
+  clearFingerprint(id: string): EmployeePublic {
+    const existing = employees.getById(id);
+    if (!existing) throw new Error('Employee not found');
+    const now = new Date().toISOString();
+    db.prepare(`
+      UPDATE employees SET fingerprint_template = NULL, fingerprint_enrolled_at = NULL, updated_at = ?
+      WHERE id = ?
+    `).run(now, id);
+    return employees.getPublic(id)!;
+  },
+};
+
+export const attendance = {
+  listByRange(fromDay: string, toDay: string, employeeId?: string): AttendanceDayView[] {
+    const rows = (
+      employeeId
+        ? db
+            .prepare(
+              `SELECT a.*, e.name AS employee_name
+               FROM attendance_days a
+               JOIN employees e ON e.id = a.employee_id
+               WHERE a.day_key >= ? AND a.day_key <= ? AND a.employee_id = ?
+               ORDER BY a.day_key DESC, e.name ASC`,
+            )
+            .all(fromDay, toDay, employeeId)
+        : db
+            .prepare(
+              `SELECT a.*, e.name AS employee_name
+               FROM attendance_days a
+               JOIN employees e ON e.id = a.employee_id
+               WHERE a.day_key >= ? AND a.day_key <= ?
+               ORDER BY a.day_key DESC, e.name ASC`,
+            )
+            .all(fromDay, toDay)
+    ) as Array<AttendanceDay & { employee_name: string }>;
+    return rows.map((row) => ({
+      ...row,
+      worked_minutes: workedMinutes(row.check_in_at, row.check_out_at),
+    }));
+  },
+
+  getTodayForEmployee(employeeId: string, dayKey = localDayKeyFromDate()): AttendanceDay | undefined {
+    return db
+      .prepare('SELECT * FROM attendance_days WHERE employee_id = ? AND day_key = ?')
+      .get(employeeId, dayKey) as AttendanceDay | undefined;
+  },
+
+  punchByTemplate(template: string): AttendanceDayView {
+    const employee = employees.findByFingerprint(template.trim());
+    if (!employee) throw new Error('Fingerprint not recognized');
+    return attendance.punchEmployee(employee.id);
+  },
+
+  punchEmployee(employeeId: string): AttendanceDayView {
+    const employee = employees.getById(employeeId);
+    if (!employee || !employee.active) throw new Error('Employee not found or inactive');
+    const now = new Date();
+    const dayKey = localDayKeyFromDate(now);
+    const iso = now.toISOString();
+    const existing = attendance.getTodayForEmployee(employeeId, dayKey);
+    if (!existing) {
+      const row: AttendanceDay = {
+        id: randomUUID(),
+        employee_id: employeeId,
+        day_key: dayKey,
+        check_in_at: iso,
+        check_out_at: null,
+        created_at: iso,
+        updated_at: iso,
+      };
+      db.prepare(`
+        INSERT INTO attendance_days (
+          id, employee_id, day_key, check_in_at, check_out_at, created_at, updated_at
+        ) VALUES (
+          @id, @employee_id, @day_key, @check_in_at, @check_out_at, @created_at, @updated_at
+        )
+      `).run(row);
+      return {
+        ...row,
+        employee_name: employee.name,
+        worked_minutes: 0,
+      };
+    }
+    if (!existing.check_out_at) {
+      db.prepare(`
+        UPDATE attendance_days SET check_out_at = ?, updated_at = ? WHERE id = ?
+      `).run(iso, iso, existing.id);
+      const updated = { ...existing, check_out_at: iso, updated_at: iso };
+      return {
+        ...updated,
+        employee_name: employee.name,
+        worked_minutes: workedMinutes(updated.check_in_at, updated.check_out_at),
+      };
+    }
+    throw new Error(`${employee.name} already completed check-in and check-out for today`);
+  },
+
+  summaryForEmployee(employeeId: string, fromDay: string, toDay: string): {
+    total_minutes: number;
+    days_worked: number;
+    days: AttendanceDayView[];
+  } {
+    const days = attendance.listByRange(fromDay, toDay, employeeId);
+    const complete = days.filter((d) => d.worked_minutes > 0);
+    return {
+      total_minutes: complete.reduce((sum, d) => sum + d.worked_minutes, 0),
+      days_worked: complete.length,
+      days,
+    };
+  },
+};
+
+export const salarySlips = {
+  list(employeeId?: string): SalarySlipView[] {
+    const rows = (
+      employeeId
+        ? db
+            .prepare(
+              `SELECT s.*, e.name AS employee_name, e.phone AS employee_phone, e.job_title AS employee_job_title
+               FROM salary_slips s JOIN employees e ON e.id = s.employee_id
+               WHERE s.employee_id = ?
+               ORDER BY s.generated_at DESC`,
+            )
+            .all(employeeId)
+        : db
+            .prepare(
+              `SELECT s.*, e.name AS employee_name, e.phone AS employee_phone, e.job_title AS employee_job_title
+               FROM salary_slips s JOIN employees e ON e.id = s.employee_id
+               ORDER BY s.generated_at DESC`,
+            )
+            .all()
+    ) as SalarySlipView[];
+    return rows;
+  },
+
+  generate(input: {
+    employee_id: string;
+    from_date: string;
+    to_date: string;
+    hourly_rate_cents: number;
+    generated_by_user_id?: string | null;
+  }): SalarySlipView {
+    const employee = employees.getById(input.employee_id);
+    if (!employee) throw new Error('Employee not found');
+    if (input.hourly_rate_cents < 0) throw new Error('Hourly rate must be zero or more');
+    const summary = attendance.summaryForEmployee(input.employee_id, input.from_date, input.to_date);
+    const gross = Math.round((summary.total_minutes / 60) * input.hourly_rate_cents);
+    const row: SalarySlip = {
+      id: randomUUID(),
+      employee_id: input.employee_id,
+      from_date: input.from_date,
+      to_date: input.to_date,
+      hourly_rate_cents: input.hourly_rate_cents,
+      total_minutes: summary.total_minutes,
+      days_worked: summary.days_worked,
+      gross_cents: gross,
+      generated_at: new Date().toISOString(),
+      generated_by_user_id: input.generated_by_user_id ?? null,
+    };
+    db.prepare(`
+      INSERT INTO salary_slips (
+        id, employee_id, from_date, to_date, hourly_rate_cents, total_minutes, days_worked, gross_cents,
+        generated_at, generated_by_user_id
+      ) VALUES (
+        @id, @employee_id, @from_date, @to_date, @hourly_rate_cents, @total_minutes, @days_worked, @gross_cents,
+        @generated_at, @generated_by_user_id
+      )
+    `).run(row);
+    return {
+      ...row,
+      employee_name: employee.name,
+      employee_phone: employee.phone,
+      employee_job_title: employee.job_title,
+    };
+  },
+};
 
 export function withTransaction<T>(fn: () => T): T {
   return db.transaction(fn)();

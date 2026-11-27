@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/models.dart';
+import '../../domain/validation_limits.dart';
 import '../../providers.dart';
 import '../../theme/app_theme.dart';
 
@@ -42,6 +44,11 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
     }
   }
 
+  bool _validPin(String pin) =>
+      pin.length >= ValidationLimits.pinMin &&
+      pin.length <= ValidationLimits.pinMax &&
+      RegExp(r'^\d+$').hasMatch(pin);
+
   Future<void> _createWaiter() async {
     final name = TextEditingController();
     final pin = TextEditingController();
@@ -52,9 +59,24 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            TextField(controller: name, decoration: const InputDecoration(labelText: 'Name')),
+            TextField(
+              controller: name,
+              maxLength: ValidationLimits.userName,
+              decoration: const InputDecoration(labelText: 'Name', counterText: ''),
+            ),
             const SizedBox(height: 8),
-            TextField(controller: pin, decoration: const InputDecoration(labelText: 'PIN'), obscureText: true, keyboardType: TextInputType.number),
+            TextField(
+              controller: pin,
+              maxLength: ValidationLimits.pinMax,
+              obscureText: true,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: const InputDecoration(
+                labelText: 'PIN',
+                helperText: '${ValidationLimits.pinMin}–${ValidationLimits.pinMax} digits',
+                counterText: '',
+              ),
+            ),
           ],
         ),
         actions: [
@@ -64,8 +86,28 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
       ),
     );
     if (ok != true) return;
+    final n = name.text.trim();
+    final p = pin.text.trim();
+    name.dispose();
+    pin.dispose();
+    if (n.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Name is required')));
+      return;
+    }
+    if (!_validPin(p)) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'PIN must be ${ValidationLimits.pinMin}–${ValidationLimits.pinMax} digits',
+          ),
+        ),
+      );
+      return;
+    }
     try {
-      await ref.read(apiClientProvider).createWaiter(name: name.text.trim(), pin: pin.text.trim());
+      await ref.read(apiClientProvider).createWaiter(name: n, pin: p);
       await _load();
     } catch (e) {
       if (!mounted) return;
@@ -79,7 +121,18 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: Text('Reset PIN for ${user.name}'),
-        content: TextField(controller: pin, decoration: const InputDecoration(labelText: 'New PIN'), obscureText: true, keyboardType: TextInputType.number),
+        content: TextField(
+          controller: pin,
+          maxLength: ValidationLimits.pinMax,
+          obscureText: true,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          decoration: const InputDecoration(
+            labelText: 'New PIN',
+            helperText: '${ValidationLimits.pinMin}–${ValidationLimits.pinMax} digits',
+            counterText: '',
+          ),
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Reset')),
@@ -87,8 +140,21 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
       ),
     );
     if (ok != true) return;
+    final p = pin.text.trim();
+    pin.dispose();
+    if (!_validPin(p)) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'PIN must be ${ValidationLimits.pinMin}–${ValidationLimits.pinMax} digits',
+          ),
+        ),
+      );
+      return;
+    }
     try {
-      await ref.read(apiClientProvider).patchUser(user.id, {'pin': pin.text.trim()});
+      await ref.read(apiClientProvider).patchUser(user.id, {'pin': p});
       await _load();
     } catch (e) {
       if (!mounted) return;

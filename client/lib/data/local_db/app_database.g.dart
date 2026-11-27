@@ -1238,6 +1238,17 @@ class $OrdersTable extends Orders with TableInfo<$OrdersTable, Order> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _tableIdMeta = const VerificationMeta(
+    'tableId',
+  );
+  @override
+  late final GeneratedColumn<String> tableId = GeneratedColumn<String>(
+    'table_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _statusMeta = const VerificationMeta('status');
   @override
   late final GeneratedColumn<String> status = GeneratedColumn<String>(
@@ -1323,6 +1334,17 @@ class $OrdersTable extends Orders with TableInfo<$OrdersTable, Order> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _printedAtMeta = const VerificationMeta(
+    'printedAt',
+  );
+  @override
+  late final GeneratedColumn<String> printedAt = GeneratedColumn<String>(
+    'printed_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _sourceMeta = const VerificationMeta('source');
   @override
   late final GeneratedColumn<String> source = GeneratedColumn<String>(
@@ -1332,6 +1354,39 @@ class $OrdersTable extends Orders with TableInfo<$OrdersTable, Order> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
     defaultValue: const Constant('tablet'),
+  );
+  static const VerificationMeta _orderTypeMeta = const VerificationMeta(
+    'orderType',
+  );
+  @override
+  late final GeneratedColumn<String> orderType = GeneratedColumn<String>(
+    'order_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('dine_in'),
+  );
+  static const VerificationMeta _paymentStatusMeta = const VerificationMeta(
+    'paymentStatus',
+  );
+  @override
+  late final GeneratedColumn<String> paymentStatus = GeneratedColumn<String>(
+    'payment_status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('unpaid'),
+  );
+  static const VerificationMeta _paidAtMeta = const VerificationMeta('paidAt');
+  @override
+  late final GeneratedColumn<String> paidAt = GeneratedColumn<String>(
+    'paid_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
   );
   static const VerificationMeta _displayNoMeta = const VerificationMeta(
     'displayNo',
@@ -1349,6 +1404,7 @@ class $OrdersTable extends Orders with TableInfo<$OrdersTable, Order> {
     id,
     placedByUserId,
     tableNumber,
+    tableId,
     status,
     totalCents,
     serviceChargeCents,
@@ -1357,7 +1413,11 @@ class $OrdersTable extends Orders with TableInfo<$OrdersTable, Order> {
     cancelledAt,
     cancelledByUserId,
     syncedAt,
+    printedAt,
     source,
+    orderType,
+    paymentStatus,
+    paidAt,
     displayNo,
   ];
   @override
@@ -1395,6 +1455,12 @@ class $OrdersTable extends Orders with TableInfo<$OrdersTable, Order> {
           data['table_number']!,
           _tableNumberMeta,
         ),
+      );
+    }
+    if (data.containsKey('table_id')) {
+      context.handle(
+        _tableIdMeta,
+        tableId.isAcceptableOrUnknown(data['table_id']!, _tableIdMeta),
       );
     }
     if (data.containsKey('status')) {
@@ -1460,10 +1526,37 @@ class $OrdersTable extends Orders with TableInfo<$OrdersTable, Order> {
         syncedAt.isAcceptableOrUnknown(data['synced_at']!, _syncedAtMeta),
       );
     }
+    if (data.containsKey('printed_at')) {
+      context.handle(
+        _printedAtMeta,
+        printedAt.isAcceptableOrUnknown(data['printed_at']!, _printedAtMeta),
+      );
+    }
     if (data.containsKey('source')) {
       context.handle(
         _sourceMeta,
         source.isAcceptableOrUnknown(data['source']!, _sourceMeta),
+      );
+    }
+    if (data.containsKey('order_type')) {
+      context.handle(
+        _orderTypeMeta,
+        orderType.isAcceptableOrUnknown(data['order_type']!, _orderTypeMeta),
+      );
+    }
+    if (data.containsKey('payment_status')) {
+      context.handle(
+        _paymentStatusMeta,
+        paymentStatus.isAcceptableOrUnknown(
+          data['payment_status']!,
+          _paymentStatusMeta,
+        ),
+      );
+    }
+    if (data.containsKey('paid_at')) {
+      context.handle(
+        _paidAtMeta,
+        paidAt.isAcceptableOrUnknown(data['paid_at']!, _paidAtMeta),
       );
     }
     if (data.containsKey('display_no')) {
@@ -1492,6 +1585,10 @@ class $OrdersTable extends Orders with TableInfo<$OrdersTable, Order> {
       tableNumber: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}table_number'],
+      ),
+      tableId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}table_id'],
       ),
       status: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -1525,10 +1622,26 @@ class $OrdersTable extends Orders with TableInfo<$OrdersTable, Order> {
         DriftSqlType.string,
         data['${effectivePrefix}synced_at'],
       ),
+      printedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}printed_at'],
+      ),
       source: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}source'],
       )!,
+      orderType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}order_type'],
+      )!,
+      paymentStatus: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payment_status'],
+      )!,
+      paidAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}paid_at'],
+      ),
       displayNo: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}display_no'],
@@ -1546,6 +1659,7 @@ class Order extends DataClass implements Insertable<Order> {
   final String id;
   final String placedByUserId;
   final String? tableNumber;
+  final String? tableId;
   final String status;
   final int totalCents;
   final int serviceChargeCents;
@@ -1554,12 +1668,17 @@ class Order extends DataClass implements Insertable<Order> {
   final String? cancelledAt;
   final String? cancelledByUserId;
   final String? syncedAt;
+  final String? printedAt;
   final String source;
+  final String orderType;
+  final String paymentStatus;
+  final String? paidAt;
   final int? displayNo;
   const Order({
     required this.id,
     required this.placedByUserId,
     this.tableNumber,
+    this.tableId,
     required this.status,
     required this.totalCents,
     required this.serviceChargeCents,
@@ -1568,7 +1687,11 @@ class Order extends DataClass implements Insertable<Order> {
     this.cancelledAt,
     this.cancelledByUserId,
     this.syncedAt,
+    this.printedAt,
     required this.source,
+    required this.orderType,
+    required this.paymentStatus,
+    this.paidAt,
     this.displayNo,
   });
   @override
@@ -1578,6 +1701,9 @@ class Order extends DataClass implements Insertable<Order> {
     map['placed_by_user_id'] = Variable<String>(placedByUserId);
     if (!nullToAbsent || tableNumber != null) {
       map['table_number'] = Variable<String>(tableNumber);
+    }
+    if (!nullToAbsent || tableId != null) {
+      map['table_id'] = Variable<String>(tableId);
     }
     map['status'] = Variable<String>(status);
     map['total_cents'] = Variable<int>(totalCents);
@@ -1595,7 +1721,15 @@ class Order extends DataClass implements Insertable<Order> {
     if (!nullToAbsent || syncedAt != null) {
       map['synced_at'] = Variable<String>(syncedAt);
     }
+    if (!nullToAbsent || printedAt != null) {
+      map['printed_at'] = Variable<String>(printedAt);
+    }
     map['source'] = Variable<String>(source);
+    map['order_type'] = Variable<String>(orderType);
+    map['payment_status'] = Variable<String>(paymentStatus);
+    if (!nullToAbsent || paidAt != null) {
+      map['paid_at'] = Variable<String>(paidAt);
+    }
     if (!nullToAbsent || displayNo != null) {
       map['display_no'] = Variable<int>(displayNo);
     }
@@ -1609,6 +1743,9 @@ class Order extends DataClass implements Insertable<Order> {
       tableNumber: tableNumber == null && nullToAbsent
           ? const Value.absent()
           : Value(tableNumber),
+      tableId: tableId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(tableId),
       status: Value(status),
       totalCents: Value(totalCents),
       serviceChargeCents: Value(serviceChargeCents),
@@ -1623,7 +1760,15 @@ class Order extends DataClass implements Insertable<Order> {
       syncedAt: syncedAt == null && nullToAbsent
           ? const Value.absent()
           : Value(syncedAt),
+      printedAt: printedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(printedAt),
       source: Value(source),
+      orderType: Value(orderType),
+      paymentStatus: Value(paymentStatus),
+      paidAt: paidAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(paidAt),
       displayNo: displayNo == null && nullToAbsent
           ? const Value.absent()
           : Value(displayNo),
@@ -1639,6 +1784,7 @@ class Order extends DataClass implements Insertable<Order> {
       id: serializer.fromJson<String>(json['id']),
       placedByUserId: serializer.fromJson<String>(json['placedByUserId']),
       tableNumber: serializer.fromJson<String?>(json['tableNumber']),
+      tableId: serializer.fromJson<String?>(json['tableId']),
       status: serializer.fromJson<String>(json['status']),
       totalCents: serializer.fromJson<int>(json['totalCents']),
       serviceChargeCents: serializer.fromJson<int>(json['serviceChargeCents']),
@@ -1649,7 +1795,11 @@ class Order extends DataClass implements Insertable<Order> {
         json['cancelledByUserId'],
       ),
       syncedAt: serializer.fromJson<String?>(json['syncedAt']),
+      printedAt: serializer.fromJson<String?>(json['printedAt']),
       source: serializer.fromJson<String>(json['source']),
+      orderType: serializer.fromJson<String>(json['orderType']),
+      paymentStatus: serializer.fromJson<String>(json['paymentStatus']),
+      paidAt: serializer.fromJson<String?>(json['paidAt']),
       displayNo: serializer.fromJson<int?>(json['displayNo']),
     );
   }
@@ -1660,6 +1810,7 @@ class Order extends DataClass implements Insertable<Order> {
       'id': serializer.toJson<String>(id),
       'placedByUserId': serializer.toJson<String>(placedByUserId),
       'tableNumber': serializer.toJson<String?>(tableNumber),
+      'tableId': serializer.toJson<String?>(tableId),
       'status': serializer.toJson<String>(status),
       'totalCents': serializer.toJson<int>(totalCents),
       'serviceChargeCents': serializer.toJson<int>(serviceChargeCents),
@@ -1668,7 +1819,11 @@ class Order extends DataClass implements Insertable<Order> {
       'cancelledAt': serializer.toJson<String?>(cancelledAt),
       'cancelledByUserId': serializer.toJson<String?>(cancelledByUserId),
       'syncedAt': serializer.toJson<String?>(syncedAt),
+      'printedAt': serializer.toJson<String?>(printedAt),
       'source': serializer.toJson<String>(source),
+      'orderType': serializer.toJson<String>(orderType),
+      'paymentStatus': serializer.toJson<String>(paymentStatus),
+      'paidAt': serializer.toJson<String?>(paidAt),
       'displayNo': serializer.toJson<int?>(displayNo),
     };
   }
@@ -1677,6 +1832,7 @@ class Order extends DataClass implements Insertable<Order> {
     String? id,
     String? placedByUserId,
     Value<String?> tableNumber = const Value.absent(),
+    Value<String?> tableId = const Value.absent(),
     String? status,
     int? totalCents,
     int? serviceChargeCents,
@@ -1685,12 +1841,17 @@ class Order extends DataClass implements Insertable<Order> {
     Value<String?> cancelledAt = const Value.absent(),
     Value<String?> cancelledByUserId = const Value.absent(),
     Value<String?> syncedAt = const Value.absent(),
+    Value<String?> printedAt = const Value.absent(),
     String? source,
+    String? orderType,
+    String? paymentStatus,
+    Value<String?> paidAt = const Value.absent(),
     Value<int?> displayNo = const Value.absent(),
   }) => Order(
     id: id ?? this.id,
     placedByUserId: placedByUserId ?? this.placedByUserId,
     tableNumber: tableNumber.present ? tableNumber.value : this.tableNumber,
+    tableId: tableId.present ? tableId.value : this.tableId,
     status: status ?? this.status,
     totalCents: totalCents ?? this.totalCents,
     serviceChargeCents: serviceChargeCents ?? this.serviceChargeCents,
@@ -1701,7 +1862,11 @@ class Order extends DataClass implements Insertable<Order> {
         ? cancelledByUserId.value
         : this.cancelledByUserId,
     syncedAt: syncedAt.present ? syncedAt.value : this.syncedAt,
+    printedAt: printedAt.present ? printedAt.value : this.printedAt,
     source: source ?? this.source,
+    orderType: orderType ?? this.orderType,
+    paymentStatus: paymentStatus ?? this.paymentStatus,
+    paidAt: paidAt.present ? paidAt.value : this.paidAt,
     displayNo: displayNo.present ? displayNo.value : this.displayNo,
   );
   Order copyWithCompanion(OrdersCompanion data) {
@@ -1713,6 +1878,7 @@ class Order extends DataClass implements Insertable<Order> {
       tableNumber: data.tableNumber.present
           ? data.tableNumber.value
           : this.tableNumber,
+      tableId: data.tableId.present ? data.tableId.value : this.tableId,
       status: data.status.present ? data.status.value : this.status,
       totalCents: data.totalCents.present
           ? data.totalCents.value
@@ -1729,7 +1895,13 @@ class Order extends DataClass implements Insertable<Order> {
           ? data.cancelledByUserId.value
           : this.cancelledByUserId,
       syncedAt: data.syncedAt.present ? data.syncedAt.value : this.syncedAt,
+      printedAt: data.printedAt.present ? data.printedAt.value : this.printedAt,
       source: data.source.present ? data.source.value : this.source,
+      orderType: data.orderType.present ? data.orderType.value : this.orderType,
+      paymentStatus: data.paymentStatus.present
+          ? data.paymentStatus.value
+          : this.paymentStatus,
+      paidAt: data.paidAt.present ? data.paidAt.value : this.paidAt,
       displayNo: data.displayNo.present ? data.displayNo.value : this.displayNo,
     );
   }
@@ -1740,6 +1912,7 @@ class Order extends DataClass implements Insertable<Order> {
           ..write('id: $id, ')
           ..write('placedByUserId: $placedByUserId, ')
           ..write('tableNumber: $tableNumber, ')
+          ..write('tableId: $tableId, ')
           ..write('status: $status, ')
           ..write('totalCents: $totalCents, ')
           ..write('serviceChargeCents: $serviceChargeCents, ')
@@ -1748,7 +1921,11 @@ class Order extends DataClass implements Insertable<Order> {
           ..write('cancelledAt: $cancelledAt, ')
           ..write('cancelledByUserId: $cancelledByUserId, ')
           ..write('syncedAt: $syncedAt, ')
+          ..write('printedAt: $printedAt, ')
           ..write('source: $source, ')
+          ..write('orderType: $orderType, ')
+          ..write('paymentStatus: $paymentStatus, ')
+          ..write('paidAt: $paidAt, ')
           ..write('displayNo: $displayNo')
           ..write(')'))
         .toString();
@@ -1759,6 +1936,7 @@ class Order extends DataClass implements Insertable<Order> {
     id,
     placedByUserId,
     tableNumber,
+    tableId,
     status,
     totalCents,
     serviceChargeCents,
@@ -1767,7 +1945,11 @@ class Order extends DataClass implements Insertable<Order> {
     cancelledAt,
     cancelledByUserId,
     syncedAt,
+    printedAt,
     source,
+    orderType,
+    paymentStatus,
+    paidAt,
     displayNo,
   );
   @override
@@ -1777,6 +1959,7 @@ class Order extends DataClass implements Insertable<Order> {
           other.id == this.id &&
           other.placedByUserId == this.placedByUserId &&
           other.tableNumber == this.tableNumber &&
+          other.tableId == this.tableId &&
           other.status == this.status &&
           other.totalCents == this.totalCents &&
           other.serviceChargeCents == this.serviceChargeCents &&
@@ -1785,7 +1968,11 @@ class Order extends DataClass implements Insertable<Order> {
           other.cancelledAt == this.cancelledAt &&
           other.cancelledByUserId == this.cancelledByUserId &&
           other.syncedAt == this.syncedAt &&
+          other.printedAt == this.printedAt &&
           other.source == this.source &&
+          other.orderType == this.orderType &&
+          other.paymentStatus == this.paymentStatus &&
+          other.paidAt == this.paidAt &&
           other.displayNo == this.displayNo);
 }
 
@@ -1793,6 +1980,7 @@ class OrdersCompanion extends UpdateCompanion<Order> {
   final Value<String> id;
   final Value<String> placedByUserId;
   final Value<String?> tableNumber;
+  final Value<String?> tableId;
   final Value<String> status;
   final Value<int> totalCents;
   final Value<int> serviceChargeCents;
@@ -1801,13 +1989,18 @@ class OrdersCompanion extends UpdateCompanion<Order> {
   final Value<String?> cancelledAt;
   final Value<String?> cancelledByUserId;
   final Value<String?> syncedAt;
+  final Value<String?> printedAt;
   final Value<String> source;
+  final Value<String> orderType;
+  final Value<String> paymentStatus;
+  final Value<String?> paidAt;
   final Value<int?> displayNo;
   final Value<int> rowid;
   const OrdersCompanion({
     this.id = const Value.absent(),
     this.placedByUserId = const Value.absent(),
     this.tableNumber = const Value.absent(),
+    this.tableId = const Value.absent(),
     this.status = const Value.absent(),
     this.totalCents = const Value.absent(),
     this.serviceChargeCents = const Value.absent(),
@@ -1816,7 +2009,11 @@ class OrdersCompanion extends UpdateCompanion<Order> {
     this.cancelledAt = const Value.absent(),
     this.cancelledByUserId = const Value.absent(),
     this.syncedAt = const Value.absent(),
+    this.printedAt = const Value.absent(),
     this.source = const Value.absent(),
+    this.orderType = const Value.absent(),
+    this.paymentStatus = const Value.absent(),
+    this.paidAt = const Value.absent(),
     this.displayNo = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -1824,6 +2021,7 @@ class OrdersCompanion extends UpdateCompanion<Order> {
     required String id,
     required String placedByUserId,
     this.tableNumber = const Value.absent(),
+    this.tableId = const Value.absent(),
     required String status,
     required int totalCents,
     this.serviceChargeCents = const Value.absent(),
@@ -1832,7 +2030,11 @@ class OrdersCompanion extends UpdateCompanion<Order> {
     this.cancelledAt = const Value.absent(),
     this.cancelledByUserId = const Value.absent(),
     this.syncedAt = const Value.absent(),
+    this.printedAt = const Value.absent(),
     this.source = const Value.absent(),
+    this.orderType = const Value.absent(),
+    this.paymentStatus = const Value.absent(),
+    this.paidAt = const Value.absent(),
     this.displayNo = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
@@ -1844,6 +2046,7 @@ class OrdersCompanion extends UpdateCompanion<Order> {
     Expression<String>? id,
     Expression<String>? placedByUserId,
     Expression<String>? tableNumber,
+    Expression<String>? tableId,
     Expression<String>? status,
     Expression<int>? totalCents,
     Expression<int>? serviceChargeCents,
@@ -1852,7 +2055,11 @@ class OrdersCompanion extends UpdateCompanion<Order> {
     Expression<String>? cancelledAt,
     Expression<String>? cancelledByUserId,
     Expression<String>? syncedAt,
+    Expression<String>? printedAt,
     Expression<String>? source,
+    Expression<String>? orderType,
+    Expression<String>? paymentStatus,
+    Expression<String>? paidAt,
     Expression<int>? displayNo,
     Expression<int>? rowid,
   }) {
@@ -1860,6 +2067,7 @@ class OrdersCompanion extends UpdateCompanion<Order> {
       if (id != null) 'id': id,
       if (placedByUserId != null) 'placed_by_user_id': placedByUserId,
       if (tableNumber != null) 'table_number': tableNumber,
+      if (tableId != null) 'table_id': tableId,
       if (status != null) 'status': status,
       if (totalCents != null) 'total_cents': totalCents,
       if (serviceChargeCents != null)
@@ -1869,7 +2077,11 @@ class OrdersCompanion extends UpdateCompanion<Order> {
       if (cancelledAt != null) 'cancelled_at': cancelledAt,
       if (cancelledByUserId != null) 'cancelled_by_user_id': cancelledByUserId,
       if (syncedAt != null) 'synced_at': syncedAt,
+      if (printedAt != null) 'printed_at': printedAt,
       if (source != null) 'source': source,
+      if (orderType != null) 'order_type': orderType,
+      if (paymentStatus != null) 'payment_status': paymentStatus,
+      if (paidAt != null) 'paid_at': paidAt,
       if (displayNo != null) 'display_no': displayNo,
       if (rowid != null) 'rowid': rowid,
     });
@@ -1879,6 +2091,7 @@ class OrdersCompanion extends UpdateCompanion<Order> {
     Value<String>? id,
     Value<String>? placedByUserId,
     Value<String?>? tableNumber,
+    Value<String?>? tableId,
     Value<String>? status,
     Value<int>? totalCents,
     Value<int>? serviceChargeCents,
@@ -1887,7 +2100,11 @@ class OrdersCompanion extends UpdateCompanion<Order> {
     Value<String?>? cancelledAt,
     Value<String?>? cancelledByUserId,
     Value<String?>? syncedAt,
+    Value<String?>? printedAt,
     Value<String>? source,
+    Value<String>? orderType,
+    Value<String>? paymentStatus,
+    Value<String?>? paidAt,
     Value<int?>? displayNo,
     Value<int>? rowid,
   }) {
@@ -1895,6 +2112,7 @@ class OrdersCompanion extends UpdateCompanion<Order> {
       id: id ?? this.id,
       placedByUserId: placedByUserId ?? this.placedByUserId,
       tableNumber: tableNumber ?? this.tableNumber,
+      tableId: tableId ?? this.tableId,
       status: status ?? this.status,
       totalCents: totalCents ?? this.totalCents,
       serviceChargeCents: serviceChargeCents ?? this.serviceChargeCents,
@@ -1903,7 +2121,11 @@ class OrdersCompanion extends UpdateCompanion<Order> {
       cancelledAt: cancelledAt ?? this.cancelledAt,
       cancelledByUserId: cancelledByUserId ?? this.cancelledByUserId,
       syncedAt: syncedAt ?? this.syncedAt,
+      printedAt: printedAt ?? this.printedAt,
       source: source ?? this.source,
+      orderType: orderType ?? this.orderType,
+      paymentStatus: paymentStatus ?? this.paymentStatus,
+      paidAt: paidAt ?? this.paidAt,
       displayNo: displayNo ?? this.displayNo,
       rowid: rowid ?? this.rowid,
     );
@@ -1920,6 +2142,9 @@ class OrdersCompanion extends UpdateCompanion<Order> {
     }
     if (tableNumber.present) {
       map['table_number'] = Variable<String>(tableNumber.value);
+    }
+    if (tableId.present) {
+      map['table_id'] = Variable<String>(tableId.value);
     }
     if (status.present) {
       map['status'] = Variable<String>(status.value);
@@ -1945,8 +2170,20 @@ class OrdersCompanion extends UpdateCompanion<Order> {
     if (syncedAt.present) {
       map['synced_at'] = Variable<String>(syncedAt.value);
     }
+    if (printedAt.present) {
+      map['printed_at'] = Variable<String>(printedAt.value);
+    }
     if (source.present) {
       map['source'] = Variable<String>(source.value);
+    }
+    if (orderType.present) {
+      map['order_type'] = Variable<String>(orderType.value);
+    }
+    if (paymentStatus.present) {
+      map['payment_status'] = Variable<String>(paymentStatus.value);
+    }
+    if (paidAt.present) {
+      map['paid_at'] = Variable<String>(paidAt.value);
     }
     if (displayNo.present) {
       map['display_no'] = Variable<int>(displayNo.value);
@@ -1963,6 +2200,7 @@ class OrdersCompanion extends UpdateCompanion<Order> {
           ..write('id: $id, ')
           ..write('placedByUserId: $placedByUserId, ')
           ..write('tableNumber: $tableNumber, ')
+          ..write('tableId: $tableId, ')
           ..write('status: $status, ')
           ..write('totalCents: $totalCents, ')
           ..write('serviceChargeCents: $serviceChargeCents, ')
@@ -1971,7 +2209,11 @@ class OrdersCompanion extends UpdateCompanion<Order> {
           ..write('cancelledAt: $cancelledAt, ')
           ..write('cancelledByUserId: $cancelledByUserId, ')
           ..write('syncedAt: $syncedAt, ')
+          ..write('printedAt: $printedAt, ')
           ..write('source: $source, ')
+          ..write('orderType: $orderType, ')
+          ..write('paymentStatus: $paymentStatus, ')
+          ..write('paidAt: $paidAt, ')
           ..write('displayNo: $displayNo, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -4191,6 +4433,7 @@ typedef $$OrdersTableCreateCompanionBuilder =
       required String id,
       required String placedByUserId,
       Value<String?> tableNumber,
+      Value<String?> tableId,
       required String status,
       required int totalCents,
       Value<int> serviceChargeCents,
@@ -4199,7 +4442,11 @@ typedef $$OrdersTableCreateCompanionBuilder =
       Value<String?> cancelledAt,
       Value<String?> cancelledByUserId,
       Value<String?> syncedAt,
+      Value<String?> printedAt,
       Value<String> source,
+      Value<String> orderType,
+      Value<String> paymentStatus,
+      Value<String?> paidAt,
       Value<int?> displayNo,
       Value<int> rowid,
     });
@@ -4208,6 +4455,7 @@ typedef $$OrdersTableUpdateCompanionBuilder =
       Value<String> id,
       Value<String> placedByUserId,
       Value<String?> tableNumber,
+      Value<String?> tableId,
       Value<String> status,
       Value<int> totalCents,
       Value<int> serviceChargeCents,
@@ -4216,7 +4464,11 @@ typedef $$OrdersTableUpdateCompanionBuilder =
       Value<String?> cancelledAt,
       Value<String?> cancelledByUserId,
       Value<String?> syncedAt,
+      Value<String?> printedAt,
       Value<String> source,
+      Value<String> orderType,
+      Value<String> paymentStatus,
+      Value<String?> paidAt,
       Value<int?> displayNo,
       Value<int> rowid,
     });
@@ -4268,6 +4520,11 @@ class $$OrdersTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get tableId => $composableBuilder(
+    column: $table.tableId,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<String> get status => $composableBuilder(
     column: $table.status,
     builder: (column) => ColumnFilters(column),
@@ -4308,8 +4565,28 @@ class $$OrdersTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get printedAt => $composableBuilder(
+    column: $table.printedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<String> get source => $composableBuilder(
     column: $table.source,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get orderType => $composableBuilder(
+    column: $table.orderType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get paymentStatus => $composableBuilder(
+    column: $table.paymentStatus,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get paidAt => $composableBuilder(
+    column: $table.paidAt,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -4368,6 +4645,11 @@ class $$OrdersTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get tableId => $composableBuilder(
+    column: $table.tableId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get status => $composableBuilder(
     column: $table.status,
     builder: (column) => ColumnOrderings(column),
@@ -4408,8 +4690,28 @@ class $$OrdersTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get printedAt => $composableBuilder(
+    column: $table.printedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get source => $composableBuilder(
     column: $table.source,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get orderType => $composableBuilder(
+    column: $table.orderType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get paymentStatus => $composableBuilder(
+    column: $table.paymentStatus,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get paidAt => $composableBuilder(
+    column: $table.paidAt,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -4440,6 +4742,9 @@ class $$OrdersTableAnnotationComposer
     column: $table.tableNumber,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get tableId =>
+      $composableBuilder(column: $table.tableId, builder: (column) => column);
 
   GeneratedColumn<String> get status =>
       $composableBuilder(column: $table.status, builder: (column) => column);
@@ -4473,8 +4778,22 @@ class $$OrdersTableAnnotationComposer
   GeneratedColumn<String> get syncedAt =>
       $composableBuilder(column: $table.syncedAt, builder: (column) => column);
 
+  GeneratedColumn<String> get printedAt =>
+      $composableBuilder(column: $table.printedAt, builder: (column) => column);
+
   GeneratedColumn<String> get source =>
       $composableBuilder(column: $table.source, builder: (column) => column);
+
+  GeneratedColumn<String> get orderType =>
+      $composableBuilder(column: $table.orderType, builder: (column) => column);
+
+  GeneratedColumn<String> get paymentStatus => $composableBuilder(
+    column: $table.paymentStatus,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get paidAt =>
+      $composableBuilder(column: $table.paidAt, builder: (column) => column);
 
   GeneratedColumn<int> get displayNo =>
       $composableBuilder(column: $table.displayNo, builder: (column) => column);
@@ -4536,6 +4855,7 @@ class $$OrdersTableTableManager
                 Value<String> id = const Value.absent(),
                 Value<String> placedByUserId = const Value.absent(),
                 Value<String?> tableNumber = const Value.absent(),
+                Value<String?> tableId = const Value.absent(),
                 Value<String> status = const Value.absent(),
                 Value<int> totalCents = const Value.absent(),
                 Value<int> serviceChargeCents = const Value.absent(),
@@ -4544,13 +4864,18 @@ class $$OrdersTableTableManager
                 Value<String?> cancelledAt = const Value.absent(),
                 Value<String?> cancelledByUserId = const Value.absent(),
                 Value<String?> syncedAt = const Value.absent(),
+                Value<String?> printedAt = const Value.absent(),
                 Value<String> source = const Value.absent(),
+                Value<String> orderType = const Value.absent(),
+                Value<String> paymentStatus = const Value.absent(),
+                Value<String?> paidAt = const Value.absent(),
                 Value<int?> displayNo = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => OrdersCompanion(
                 id: id,
                 placedByUserId: placedByUserId,
                 tableNumber: tableNumber,
+                tableId: tableId,
                 status: status,
                 totalCents: totalCents,
                 serviceChargeCents: serviceChargeCents,
@@ -4559,7 +4884,11 @@ class $$OrdersTableTableManager
                 cancelledAt: cancelledAt,
                 cancelledByUserId: cancelledByUserId,
                 syncedAt: syncedAt,
+                printedAt: printedAt,
                 source: source,
+                orderType: orderType,
+                paymentStatus: paymentStatus,
+                paidAt: paidAt,
                 displayNo: displayNo,
                 rowid: rowid,
               ),
@@ -4568,6 +4897,7 @@ class $$OrdersTableTableManager
                 required String id,
                 required String placedByUserId,
                 Value<String?> tableNumber = const Value.absent(),
+                Value<String?> tableId = const Value.absent(),
                 required String status,
                 required int totalCents,
                 Value<int> serviceChargeCents = const Value.absent(),
@@ -4576,13 +4906,18 @@ class $$OrdersTableTableManager
                 Value<String?> cancelledAt = const Value.absent(),
                 Value<String?> cancelledByUserId = const Value.absent(),
                 Value<String?> syncedAt = const Value.absent(),
+                Value<String?> printedAt = const Value.absent(),
                 Value<String> source = const Value.absent(),
+                Value<String> orderType = const Value.absent(),
+                Value<String> paymentStatus = const Value.absent(),
+                Value<String?> paidAt = const Value.absent(),
                 Value<int?> displayNo = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => OrdersCompanion.insert(
                 id: id,
                 placedByUserId: placedByUserId,
                 tableNumber: tableNumber,
+                tableId: tableId,
                 status: status,
                 totalCents: totalCents,
                 serviceChargeCents: serviceChargeCents,
@@ -4591,7 +4926,11 @@ class $$OrdersTableTableManager
                 cancelledAt: cancelledAt,
                 cancelledByUserId: cancelledByUserId,
                 syncedAt: syncedAt,
+                printedAt: printedAt,
                 source: source,
+                orderType: orderType,
+                paymentStatus: paymentStatus,
+                paidAt: paidAt,
                 displayNo: displayNo,
                 rowid: rowid,
               ),

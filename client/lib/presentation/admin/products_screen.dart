@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../domain/models/models.dart';
+import '../../domain/validation_limits.dart';
 import '../../providers.dart';
 import '../../theme/app_theme.dart';
 import '../shared_widgets/product_photo.dart';
@@ -333,7 +334,11 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                     onClear: imageUrl == null ? null : () => setLocal(() => imageUrl = null),
                   ),
                   const SizedBox(height: 12),
-                  TextField(controller: name, decoration: const InputDecoration(labelText: 'Name')),
+                  TextField(
+                    controller: name,
+                    maxLength: ValidationLimits.productName,
+                    decoration: const InputDecoration(labelText: 'Name', counterText: ''),
+                  ),
                   const SizedBox(height: 8),
                   TextField(
                     controller: price,
@@ -356,7 +361,11 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                       onChanged: (v) => setLocal(() => selectedCategory = v),
                     ),
                   const SizedBox(height: 8),
-                  TextField(controller: description, decoration: const InputDecoration(labelText: 'Description')),
+                  TextField(
+                    controller: description,
+                    maxLength: ValidationLimits.orderNote,
+                    decoration: const InputDecoration(labelText: 'Description', counterText: ''),
+                  ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Available'),
@@ -403,7 +412,12 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                             flex: 3,
                             child: TextField(
                               controller: variants[i].name,
-                              decoration: const InputDecoration(labelText: 'Variant name', hintText: 'e.g. Large'),
+                              maxLength: ValidationLimits.variantName,
+                              decoration: const InputDecoration(
+                                labelText: 'Variant name',
+                                hintText: 'e.g. Large',
+                                counterText: '',
+                              ),
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -554,7 +568,12 @@ class _CategoriesDialogState extends ConsumerState<_CategoriesDialog> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Rename category'),
-        content: TextField(controller: editor, autofocus: true, decoration: const InputDecoration(labelText: 'Name')),
+        content: TextField(
+          controller: editor,
+          autofocus: true,
+          maxLength: ValidationLimits.categoryName,
+          decoration: const InputDecoration(labelText: 'Name', counterText: ''),
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Save')),
@@ -614,7 +633,12 @@ class _CategoriesDialogState extends ConsumerState<_CategoriesDialog> {
                 Expanded(
                   child: TextField(
                     controller: _name,
-                    decoration: const InputDecoration(labelText: 'New category', hintText: 'e.g. Mains'),
+                    maxLength: ValidationLimits.categoryName,
+                    decoration: const InputDecoration(
+                      labelText: 'New category',
+                      hintText: 'e.g. Mains',
+                      counterText: '',
+                    ),
                     onSubmitted: (_) => _add(),
                   ),
                 ),

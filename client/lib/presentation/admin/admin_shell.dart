@@ -5,13 +5,18 @@ import '../../domain/models/models.dart';
 import '../../providers.dart';
 import '../../theme/app_theme.dart';
 import '../shared_widgets/admin_sidebar.dart';
+import '../shared_widgets/app_logo.dart';
 import '../shared_widgets/menu_order_builder.dart';
 import '../shared_widgets/top_bar.dart';
 import 'analytics_screen.dart';
+import 'daily_report_screen.dart';
+import 'halls_tables_screen.dart';
 import 'order_booth_screen.dart';
 import 'orders_screen.dart';
 import 'products_screen.dart';
+import 'sales_screen.dart';
 import 'settings_screen.dart';
+import 'staff_management_screen.dart';
 import 'users_screen.dart';
 
 class AdminShell extends ConsumerStatefulWidget {
@@ -43,10 +48,18 @@ class _AdminShellState extends ConsumerState<AdminShell> {
       case AdminSection.orders:
         hint = 'Search orders...';
         body = OrdersScreen(query: _search);
+      case AdminSection.sales:
+        body = const SalesScreen();
+      case AdminSection.dailyReport:
+        body = const DailyReportScreen();
       case AdminSection.analytics:
         body = const AnalyticsScreen();
       case AdminSection.users:
         body = const UsersScreen();
+      case AdminSection.staff:
+        body = const StaffManagementScreen();
+      case AdminSection.tables:
+        body = const HallsTablesScreen();
       case AdminSection.settings:
         hint = 'Search settings...';
         body = SettingsScreen(query: _search);
@@ -81,7 +94,13 @@ class _AdminShellState extends ConsumerState<AdminShell> {
       appBar: wide
           ? null
           : AppBar(
-              title: const Text('TillSync Admin'),
+              title: const Row(
+                children: [
+                  AppLogo.header(),
+                  SizedBox(width: 10),
+                  Text('Admin'),
+                ],
+              ),
               actions: const [
                 Padding(
                   padding: EdgeInsets.only(right: 12),

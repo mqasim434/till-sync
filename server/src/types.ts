@@ -37,6 +37,34 @@ export interface Category {
   created_at: string;
 }
 
+export interface Hall {
+  id: string;
+  name: string;
+  sort_order: number;
+  active: number;
+  created_at: string;
+}
+
+export interface DiningTable {
+  id: string;
+  hall_id: string;
+  name: string;
+  sort_order: number;
+  active: number;
+  created_at: string;
+}
+
+export interface DiningTableView extends DiningTable {
+  hall_name?: string;
+  occupied: boolean;
+  occupied_by_order_id?: string | null;
+}
+
+export interface FloorPlan {
+  halls: Hall[];
+  tables: DiningTableView[];
+}
+
 export interface ProductVariant {
   id: string;
   name: string;
@@ -44,11 +72,14 @@ export interface ProductVariant {
 }
 
 export type ServiceChargeMode = 'manual' | 'fixed';
+export type OrderType = 'dine_in' | 'takeaway' | 'delivery';
+export type PaymentStatus = 'unpaid' | 'paid';
 
 export interface Order {
   id: string;
   placed_by_user_id: string;
   table_number: string | null;
+  table_id?: string | null;
   status: OrderStatus;
   total_cents: number;
   service_charge_cents?: number;
@@ -59,6 +90,9 @@ export interface Order {
   printed_at: string | null;
   synced_at: string | null;
   source: 'tablet' | 'online';
+  order_type?: OrderType;
+  payment_status?: PaymentStatus;
+  paid_at?: string | null;
   day_key?: string | null;
   display_no?: number | null;
 }
@@ -95,11 +129,13 @@ export interface SubmitOrderPayload {
   id: string;
   placed_by_user_id: string;
   table_number?: string | null;
+  table_id?: string | null;
   note?: string | null;
   total_cents: number;
   service_charge_cents?: number;
   created_at?: string;
   source?: 'tablet' | 'online';
+  order_type?: OrderType;
   items: Array<{
     id: string;
     product_id: string;
@@ -118,14 +154,86 @@ export interface AnalyticsSummary {
   revenue_by_day: Array<{ day: string; revenue_cents: number; order_count: number }>;
 }
 
+export interface DailyReport {
+  date: string;
+  order_count: number;
+  total_sale_cents: number;
+  items_subtotal_cents: number;
+  service_charge_cents: number;
+  delivery_charge_cents: number;
+  products: Array<{
+    product_id: string;
+    name: string;
+    variant_name: string | null;
+    qty_sold: number;
+    revenue_cents: number;
+  }>;
+}
+
 export interface HostSettings {
   restaurant_name: string;
+  contact_phone: string;
+  address: string;
   customer_printer: string;
   kitchen_printer: string;
   tax_bps: number;
   currency: string;
   service_charge_mode: ServiceChargeMode;
   service_charge_bps: number;
+  has_bank_qr?: boolean;
+}
+
+export interface Employee {
+  id: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  job_title: string | null;
+  joining_date: string;
+  active: number;
+  notes: string | null;
+  fingerprint_template: string | null;
+  fingerprint_enrolled_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type EmployeePublic = Omit<Employee, 'fingerprint_template'> & {
+  fingerprint_enrolled: boolean;
+};
+
+export interface AttendanceDay {
+  id: string;
+  employee_id: string;
+  day_key: string;
+  check_in_at: string | null;
+  check_out_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AttendanceDayView extends AttendanceDay {
+  employee_name: string;
+  worked_minutes: number;
+}
+
+export interface SalarySlip {
+  id: string;
+  employee_id: string;
+  from_date: string;
+  to_date: string;
+  hourly_rate_cents: number;
+  total_minutes: number;
+  days_worked: number;
+  gross_cents: number;
+  generated_at: string;
+  generated_by_user_id: string | null;
+}
+
+export interface SalarySlipView extends SalarySlip {
+  employee_name: string;
+  employee_phone: string | null;
+  employee_job_title: string | null;
 }
 
 export type WsIncoming =
@@ -136,9 +244,11 @@ export type WsOutgoing =
   | { type: 'sync.ack'; id: string; status: SyncStatus | 'error'; error?: string; order?: OrderWithItems }
   | { type: 'heartbeat.pong' }
   | { type: 'order.created'; order: OrderWithItems }
+  | { type: 'order.updated'; order: OrderWithItems }
   | { type: 'order.cancelled'; order_id: string; order: OrderWithItems }
   | { type: 'catalog.updated'; product: Product }
   | { type: 'catalog.deleted'; product_id: string }
   | { type: 'categories.updated'; categories: Category[] }
+  | { type: 'floor.updated'; floor: FloorPlan }
   | { type: 'stock.updated'; product_id: string; new_qty: number }
   | { type: 'users.updated'; users: User[] };

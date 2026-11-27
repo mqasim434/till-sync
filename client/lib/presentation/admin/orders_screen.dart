@@ -1,7 +1,9 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../data/api/api_client.dart';
 import '../../domain/models/models.dart';
 import '../../providers.dart';
 import '../../theme/app_theme.dart';
@@ -53,11 +55,21 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
 
   Future<void> _cancel(Order order) async {
     try {
-      final updated = await ref.read(apiClientProvider).cancelOrder(order.id);
+      final session = ref.read(sessionProvider);
+      final api = ref.read(apiClientProvider);
+      final host = session.hostBaseUrl;
+      if (host != null) api.setBaseUrl(host);
+      final userId = session.userId;
+      final role = session.role;
+      if (userId != null && role != null) {
+        api.setAuth(userId: userId, role: role.name);
+      }
+      final updated = await api.cancelOrder(order.id);
       await ref.read(localDbProvider).markOrderCancelled(updated);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Cancel failed: $e')));
+      final msg = e is DioException ? messageFromDio(e) : '$e';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Cancel failed: $msg')));
     }
   }
 
@@ -188,11 +200,15 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
-                        order.isOnline
-                            ? 'Online'
-                            : order.tableNumber?.isNotEmpty == true
-                                ? 'T${order.tableNumber}'
-                                : 'Bar',
+                        [
+                          order.orderType.label,
+                          if (order.isOnline)
+                            'Online'
+                          else if (order.tableNumber?.isNotEmpty == true)
+                            order.tableNumber!
+                          else
+                            'Bar',
+                        ].join(' · '),
                         style: TextStyle(
                           color: order.isOnline ? const Color(0xFF047857) : TillColors.primary,
                           fontWeight: FontWeight.w600,
@@ -210,13 +226,27 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(
-                        color: order.isCancelled ? TillColors.dangerSoft : TillColors.successSoft,
+                        color: order.isCancelled
+                            ? TillColors.dangerSoft
+                            : order.isPaid
+                                ? TillColors.successSoft
+                                : const Color(0xFFFEF3C7),
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Text(
-                        order.isCancelled ? 'Cancelled' : 'Placed',
+                        order.isCancelled
+                            ? 'Cancelled'
+                            : order.isPaid
+                                ? 'Paid'
+                                : order.isBillPrinted
+                                    ? 'Unpaid'
+                                    : 'Open',
                         style: TextStyle(
-                          color: order.isCancelled ? const Color(0xFF991B1B) : const Color(0xFF065F46),
+                          color: order.isCancelled
+                              ? const Color(0xFF991B1B)
+                              : order.isPaid
+                                  ? const Color(0xFF065F46)
+                                  : const Color(0xFFB45309),
                           fontWeight: FontWeight.w600,
                           fontSize: 12,
                         ),
@@ -245,6 +275,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                     ),
                   ),
                 if (order.note != null) Text('Note: ${order.note}', style: const TextStyle(color: TillColors.muted)),
+                Text('Type: ${order.orderType.label}', style: const TextStyle(color: TillColors.muted)),
                 if (!order.isCancelled)
                   Align(
                     alignment: Alignment.centerRight,

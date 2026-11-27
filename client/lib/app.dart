@@ -7,7 +7,7 @@ import 'presentation/admin/admin_shell.dart';
 import 'presentation/auth/admin_on_tablet_screen.dart';
 import 'presentation/auth/host_setup_screen.dart';
 import 'presentation/auth/login_screen.dart';
-import 'presentation/waiter/waiter_menu_screen.dart';
+import 'presentation/waiter/waiter_shell.dart';
 import 'providers.dart';
 import 'theme/app_theme.dart';
 
@@ -27,13 +27,31 @@ class TillSyncApp extends ConsumerWidget {
     } else if (session.role == UserRole.admin) {
       home = isWaiterDevice ? const AdminOnTabletScreen() : const AdminShell();
     } else {
-      home = const WaiterMenuScreen();
+      home = const WaiterShell();
     }
 
     return MaterialApp(
       title: 'TillSync',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
+      builder: (context, child) {
+        ErrorWidget.builder = (details) {
+          return Material(
+            color: TillColors.canvas,
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'Something went wrong.\n${details.exceptionAsString()}',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: TillColors.danger),
+                ),
+              ),
+            ),
+          );
+        };
+        return child ?? const SizedBox.shrink();
+      },
       home: home,
     );
   }

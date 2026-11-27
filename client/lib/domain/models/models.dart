@@ -26,13 +26,17 @@ class Money {
   }
 
   /// Parses a decimal amount like "12.50" into cents.
-  static int parseToCents(String raw) {
+  /// Empty / invalid input returns `null` (use for required fields).
+  static int? tryParseToCents(String raw) {
     final cleaned = raw.trim().replaceAll(',', '');
-    if (cleaned.isEmpty) return 0;
-    final value = double.tryParse(cleaned) ?? 0;
-    if (value <= 0) return 0;
+    if (cleaned.isEmpty) return null;
+    final value = double.tryParse(cleaned);
+    if (value == null || value.isNaN || value.isInfinite || value < 0) return null;
     return (value * 100).round();
   }
+
+  /// Parses a decimal amount like "12.50" into cents. Empty/invalid → 0.
+  static int parseToCents(String raw) => tryParseToCents(raw) ?? 0;
 }
 
 class Product {
@@ -197,12 +201,17 @@ class OrderItem {
   int get lineTotalCents => qty * unitPriceCents;
 
   factory OrderItem.fromJson(Map<String, dynamic> json) {
+    final id = json['id']?.toString() ?? '';
+    final productId = json['product_id']?.toString() ?? '';
+    if (id.isEmpty || productId.isEmpty) {
+      throw FormatException('OrderItem JSON missing id/product_id');
+    }
     return OrderItem(
-      id: json['id'] as String,
-      orderId: (json['order_id'] as String?) ?? '',
-      productId: json['product_id'] as String,
-      qty: (json['qty'] as num).toInt(),
-      unitPriceCents: (json['unit_price_cents'] as num).toInt(),
+      id: id,
+      orderId: json['order_id']?.toString() ?? '',
+      productId: productId,
+      qty: (json['qty'] as num?)?.toInt() ?? 0,
+      unitPriceCents: (json['unit_price_cents'] as num?)?.toInt() ?? 0,
       productName: json['product_name'] as String?,
       variantName: json['variant_name'] as String?,
     );
@@ -224,6 +233,7 @@ class Order {
     required this.id,
     required this.placedByUserId,
     this.tableNumber,
+    this.tableId,
     required this.status,
     required this.totalCents,
     this.serviceChargeCents = 0,
@@ -232,15 +242,20 @@ class Order {
     this.cancelledAt,
     this.cancelledByUserId,
     this.syncedAt,
+    this.printedAt,
     this.placedByName,
     this.items = const [],
     this.source = OrderSource.tablet,
+    this.orderType = OrderType.dineIn,
+    this.paymentStatus = PaymentStatus.unpaid,
+    this.paidAt,
     this.displayNo,
   });
 
   final String id;
   final String placedByUserId;
   final String? tableNumber;
+  final String? tableId;
   final String status;
   final int totalCents;
   final int serviceChargeCents;
@@ -249,13 +264,19 @@ class Order {
   final String? cancelledAt;
   final String? cancelledByUserId;
   final String? syncedAt;
+  final String? printedAt;
   final String? placedByName;
   final List<OrderItem> items;
   final OrderSource source;
+  final OrderType orderType;
+  final PaymentStatus paymentStatus;
+  final String? paidAt;
   final int? displayNo;
 
   bool get isCancelled => status == 'cancelled';
   bool get isOnline => source == OrderSource.online;
+  bool get isBillPrinted => printedAt != null && printedAt!.isNotEmpty;
+  bool get isPaid => paymentStatus == PaymentStatus.paid;
   String get displayId {
     if (displayNo == null || displayNo! < 1) return 'ODR-…';
     return 'ODR-${displayNo!.toString().padLeft(2, '0')}';
@@ -272,21 +293,45 @@ class Order {
 
   factory Order.fromJson(Map<String, dynamic> json) {
     final rawItems = json['items'] as List<dynamic>? ?? [];
+    final id = json['id']?.toString() ?? '';
+    if (id.isEmpty) {
+      throw FormatException('Order JSON missing id');
+    }
+    final items = <OrderItem>[];
+    for (final e in rawItems) {
+      if (e is! Map) continue;
+      try {
+        items.add(OrderItem.fromJson(Map<String, dynamic>.from(e)));
+      } catch (_) {
+        // Skip bad lines so one corrupt item cannot crash the whole sync.
+      }
+    }
+    String? optStr(dynamic v) {
+      if (v == null) return null;
+      final s = v.toString();
+      return s.isEmpty ? null : s;
+    }
+
     return Order(
-      id: json['id'] as String,
-      placedByUserId: json['placed_by_user_id'] as String,
-      tableNumber: json['table_number'] as String?,
-      status: json['status'] as String,
-      totalCents: (json['total_cents'] as num).toInt(),
+      id: id,
+      placedByUserId: json['placed_by_user_id']?.toString() ?? '',
+      tableNumber: optStr(json['table_number']),
+      tableId: optStr(json['table_id']),
+      status: json['status']?.toString() ?? 'placed',
+      totalCents: (json['total_cents'] as num?)?.toInt() ?? 0,
       serviceChargeCents: (json['service_charge_cents'] as num?)?.toInt() ?? 0,
-      note: json['note'] as String?,
-      createdAt: json['created_at'] as String,
-      cancelledAt: json['cancelled_at'] as String?,
-      cancelledByUserId: json['cancelled_by_user_id'] as String?,
-      syncedAt: json['synced_at'] as String?,
-      placedByName: json['placed_by_name'] as String?,
-      items: rawItems.map((e) => OrderItem.fromJson(Map<String, dynamic>.from(e as Map))).toList(),
-      source: OrderSource.fromName(json['source'] as String?),
+      note: optStr(json['note']),
+      createdAt: json['created_at']?.toString() ?? DateTime.now().toUtc().toIso8601String(),
+      cancelledAt: optStr(json['cancelled_at']),
+      cancelledByUserId: optStr(json['cancelled_by_user_id']),
+      syncedAt: optStr(json['synced_at']),
+      printedAt: optStr(json['printed_at']),
+      placedByName: optStr(json['placed_by_name']),
+      items: items,
+      source: OrderSource.fromName(optStr(json['source'])),
+      orderType: OrderType.fromName(optStr(json['order_type'])),
+      paymentStatus: PaymentStatus.fromName(optStr(json['payment_status'])),
+      paidAt: optStr(json['paid_at']),
       displayNo: _parseDisplayNo(json),
     );
   }
@@ -362,15 +407,15 @@ class AnalyticsSummary {
 
   factory AnalyticsSummary.fromJson(Map<String, dynamic> json) {
     return AnalyticsSummary(
-      from: json['from'] as String,
-      to: json['to'] as String,
-      totalRevenueCents: json['total_revenue_cents'] as int,
-      orderCount: json['order_count'] as int,
+      from: json['from'] as String? ?? '',
+      to: json['to'] as String? ?? '',
+      totalRevenueCents: (json['total_revenue_cents'] as num?)?.toInt() ?? 0,
+      orderCount: (json['order_count'] as num?)?.toInt() ?? 0,
       topProducts: (json['top_products'] as List<dynamic>? ?? [])
-          .map((e) => TopProduct.fromJson(e as Map<String, dynamic>))
+          .map((e) => TopProduct.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList(),
       revenueByDay: (json['revenue_by_day'] as List<dynamic>? ?? [])
-          .map((e) => DayRevenue.fromJson(e as Map<String, dynamic>))
+          .map((e) => DayRevenue.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList(),
     );
   }
@@ -391,10 +436,10 @@ class TopProduct {
 
   factory TopProduct.fromJson(Map<String, dynamic> json) {
     return TopProduct(
-      productId: json['product_id'] as String,
-      name: json['name'] as String,
-      qtySold: json['qty_sold'] as int,
-      revenueCents: json['revenue_cents'] as int,
+      productId: json['product_id'] as String? ?? '',
+      name: json['name'] as String? ?? '',
+      qtySold: (json['qty_sold'] as num?)?.toInt() ?? 0,
+      revenueCents: (json['revenue_cents'] as num?)?.toInt() ?? 0,
     );
   }
 }
@@ -408,9 +453,78 @@ class DayRevenue {
 
   factory DayRevenue.fromJson(Map<String, dynamic> json) {
     return DayRevenue(
-      day: json['day'] as String,
-      revenueCents: json['revenue_cents'] as int,
-      orderCount: json['order_count'] as int,
+      day: json['day'] as String? ?? '',
+      revenueCents: (json['revenue_cents'] as num?)?.toInt() ?? 0,
+      orderCount: (json['order_count'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class DailyReportProduct {
+  const DailyReportProduct({
+    required this.productId,
+    required this.name,
+    this.variantName,
+    required this.qtySold,
+    required this.revenueCents,
+  });
+
+  final String productId;
+  final String name;
+  final String? variantName;
+  final int qtySold;
+  final int revenueCents;
+
+  String get displayName {
+    final v = variantName?.trim();
+    if (v == null || v.isEmpty) return name;
+    return '$name ($v)';
+  }
+
+  factory DailyReportProduct.fromJson(Map<String, dynamic> json) {
+    return DailyReportProduct(
+      productId: json['product_id']?.toString() ?? '',
+      name: json['name']?.toString() ?? 'Unknown item',
+      variantName: json['variant_name']?.toString(),
+      qtySold: (json['qty_sold'] as num?)?.toInt() ?? 0,
+      revenueCents: (json['revenue_cents'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class DailyReport {
+  const DailyReport({
+    required this.date,
+    required this.orderCount,
+    required this.totalSaleCents,
+    required this.itemsSubtotalCents,
+    required this.serviceChargeCents,
+    required this.deliveryChargeCents,
+    required this.products,
+  });
+
+  final String date;
+  final int orderCount;
+  final int totalSaleCents;
+  final int itemsSubtotalCents;
+  final int serviceChargeCents;
+  final int deliveryChargeCents;
+  final List<DailyReportProduct> products;
+
+  int get totalQty => products.fold(0, (sum, p) => sum + p.qtySold);
+
+  factory DailyReport.fromJson(Map<String, dynamic> json) {
+    return DailyReport(
+      date: json['date']?.toString() ?? '',
+      orderCount: (json['order_count'] as num?)?.toInt() ?? 0,
+      totalSaleCents: (json['total_sale_cents'] as num?)?.toInt() ?? 0,
+      itemsSubtotalCents: (json['items_subtotal_cents'] as num?)?.toInt() ?? 0,
+      serviceChargeCents: (json['service_charge_cents'] as num?)?.toInt() ?? 0,
+      deliveryChargeCents: (json['delivery_charge_cents'] as num?)?.toInt() ?? 0,
+      products: (json['products'] as List<dynamic>? ?? [])
+          .whereType<Map>()
+          .map((e) => DailyReportProduct.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
     );
   }
 }
@@ -418,42 +532,93 @@ class DayRevenue {
 class HostSettings {
   const HostSettings({
     required this.restaurantName,
+    this.contactPhone = '',
+    this.address = '',
     required this.customerPrinter,
     required this.kitchenPrinter,
     required this.taxBps,
     required this.currency,
     this.serviceChargeMode = ServiceChargeMode.manual,
     this.serviceChargeBps = 0,
+    this.hasBankQr = false,
     required this.lanIp,
     required this.port,
+    this.hostId,
+    this.pairing,
     this.lastSnapshotAt,
   });
 
   final String restaurantName;
+  final String contactPhone;
+  final String address;
   final String customerPrinter;
   final String kitchenPrinter;
   final int taxBps;
   final String currency;
   final ServiceChargeMode serviceChargeMode;
   final int serviceChargeBps;
+  final bool hasBankQr;
   final String lanIp;
   final int port;
+  final String? hostId;
+  final String? pairing;
   final String? lastSnapshotAt;
 
   factory HostSettings.fromJson(Map<String, dynamic> json) {
     final network = json['network'] as Map<String, dynamic>? ?? {};
     final backup = json['backup'] as Map<String, dynamic>? ?? {};
     return HostSettings(
-      restaurantName: json['restaurant_name'] as String? ?? 'TillSync',
+      restaurantName: json['restaurant_name'] as String? ?? 'Jugnoo Sajji',
+      contactPhone: json['contact_phone'] as String? ?? '',
+      address: json['address'] as String? ?? '',
       customerPrinter: json['customer_printer'] as String? ?? '',
       kitchenPrinter: json['kitchen_printer'] as String? ?? '',
       taxBps: json['tax_bps'] as int? ?? 0,
       currency: json['currency'] as String? ?? 'PKR',
       serviceChargeMode: ServiceChargeMode.fromName(json['service_charge_mode'] as String?),
       serviceChargeBps: (json['service_charge_bps'] as num?)?.toInt() ?? 0,
+      hasBankQr: json['has_bank_qr'] as bool? ?? false,
       lanIp: network['lan_ip'] as String? ?? '',
-      port: network['port'] as int? ?? 3000,
+      port: (network['port'] as num?)?.toInt() ?? 3000,
+      hostId: (json['host_id'] ?? network['host_id'])?.toString(),
+      pairing: network['pairing']?.toString(),
       lastSnapshotAt: backup['last_snapshot_at'] as String?,
+    );
+  }
+
+  HostSettings copyWith({
+    String? restaurantName,
+    String? contactPhone,
+    String? address,
+    String? customerPrinter,
+    String? kitchenPrinter,
+    int? taxBps,
+    String? currency,
+    ServiceChargeMode? serviceChargeMode,
+    int? serviceChargeBps,
+    bool? hasBankQr,
+    String? lanIp,
+    int? port,
+    String? hostId,
+    String? pairing,
+    String? lastSnapshotAt,
+  }) {
+    return HostSettings(
+      restaurantName: restaurantName ?? this.restaurantName,
+      contactPhone: contactPhone ?? this.contactPhone,
+      address: address ?? this.address,
+      customerPrinter: customerPrinter ?? this.customerPrinter,
+      kitchenPrinter: kitchenPrinter ?? this.kitchenPrinter,
+      taxBps: taxBps ?? this.taxBps,
+      currency: currency ?? this.currency,
+      serviceChargeMode: serviceChargeMode ?? this.serviceChargeMode,
+      serviceChargeBps: serviceChargeBps ?? this.serviceChargeBps,
+      hasBankQr: hasBankQr ?? this.hasBankQr,
+      lanIp: lanIp ?? this.lanIp,
+      port: port ?? this.port,
+      hostId: hostId ?? this.hostId,
+      pairing: pairing ?? this.pairing,
+      lastSnapshotAt: lastSnapshotAt ?? this.lastSnapshotAt,
     );
   }
 }
@@ -494,14 +659,19 @@ class DeviceSession {
     this.name,
     this.role,
     this.hostBaseUrl,
+    this.hostId,
   });
 
   final String? userId;
   final String? name;
   final UserRole? role;
   final String? hostBaseUrl;
+  /// Stable venue identity from the host (`/api/health.host_id`). Survives IP changes.
+  final String? hostId;
 
-  bool get isPaired => hostBaseUrl != null && hostBaseUrl!.isNotEmpty;
+  bool get isPaired =>
+      (hostBaseUrl != null && hostBaseUrl!.isNotEmpty) ||
+      (hostId != null && hostId!.isNotEmpty);
   bool get isLoggedIn => userId != null && role != null;
 
   DeviceSession copyWith({
@@ -509,6 +679,7 @@ class DeviceSession {
     String? name,
     UserRole? role,
     String? hostBaseUrl,
+    String? hostId,
     bool clearUser = false,
     bool clearHost = false,
   }) {
@@ -517,15 +688,17 @@ class DeviceSession {
       name: clearUser ? null : (name ?? this.name),
       role: clearUser ? null : (role ?? this.role),
       hostBaseUrl: clearHost ? null : (hostBaseUrl ?? this.hostBaseUrl),
+      hostId: clearHost ? null : (hostId ?? this.hostId),
     );
   }
 }
 
 class HostEndpoint {
-  const HostEndpoint({required this.host, required this.port});
+  const HostEndpoint({required this.host, required this.port, this.hostId});
 
   final String host;
   final int port;
+  final String? hostId;
 
   String get baseUrl => 'http://$host:$port';
   String get wsUrl => 'ws://$host:$port/ws';
@@ -538,4 +711,339 @@ enum OrderSource {
   static OrderSource fromName(String? name) => name == 'online' ? OrderSource.online : OrderSource.tablet;
 }
 
-enum AdminSection { booth, menu, products, orders, analytics, users, settings }
+enum OrderType {
+  dineIn,
+  takeaway,
+  delivery;
+
+  String get apiName {
+    switch (this) {
+      case OrderType.dineIn:
+        return 'dine_in';
+      case OrderType.takeaway:
+        return 'takeaway';
+      case OrderType.delivery:
+        return 'delivery';
+    }
+  }
+
+  String get label {
+    switch (this) {
+      case OrderType.dineIn:
+        return 'Dine in';
+      case OrderType.takeaway:
+        return 'Takeaway';
+      case OrderType.delivery:
+        return 'Delivery';
+    }
+  }
+
+  static OrderType fromName(String? name) {
+    switch (name) {
+      case 'takeaway':
+        return OrderType.takeaway;
+      case 'delivery':
+        return OrderType.delivery;
+      default:
+        return OrderType.dineIn;
+    }
+  }
+}
+
+enum PaymentStatus {
+  unpaid,
+  paid;
+
+  String get apiName => this == PaymentStatus.paid ? 'paid' : 'unpaid';
+
+  String get label => this == PaymentStatus.paid ? 'Paid' : 'Unpaid';
+
+  static PaymentStatus fromName(String? name) =>
+      name == 'paid' ? PaymentStatus.paid : PaymentStatus.unpaid;
+}
+
+class Hall {
+  const Hall({
+    required this.id,
+    required this.name,
+    this.sortOrder = 0,
+    this.active = true,
+    this.createdAt,
+  });
+
+  final String id;
+  final String name;
+  final int sortOrder;
+  final bool active;
+  final String? createdAt;
+
+  factory Hall.fromJson(Map<String, dynamic> json) {
+    return Hall(
+      id: json['id'] as String,
+      name: json['name'] as String,
+      sortOrder: (json['sort_order'] as num?)?.toInt() ?? 0,
+      active: (json['active'] as num?)?.toInt() != 0,
+      createdAt: json['created_at'] as String?,
+    );
+  }
+}
+
+class DiningTable {
+  const DiningTable({
+    required this.id,
+    required this.hallId,
+    required this.name,
+    this.hallName,
+    this.sortOrder = 0,
+    this.active = true,
+    this.occupied = false,
+    this.occupiedByOrderId,
+    this.createdAt,
+  });
+
+  final String id;
+  final String hallId;
+  final String name;
+  final String? hallName;
+  final int sortOrder;
+  final bool active;
+  final bool occupied;
+  final String? occupiedByOrderId;
+  final String? createdAt;
+
+  String get label {
+    final hall = hallName;
+    if (hall == null || hall.isEmpty) return name;
+    return '$hall · $name';
+  }
+
+  factory DiningTable.fromJson(Map<String, dynamic> json) {
+    return DiningTable(
+      id: json['id'] as String,
+      hallId: json['hall_id'] as String,
+      name: json['name'] as String,
+      hallName: json['hall_name'] as String?,
+      sortOrder: (json['sort_order'] as num?)?.toInt() ?? 0,
+      active: (json['active'] as num?)?.toInt() != 0,
+      occupied: json['occupied'] as bool? ?? false,
+      occupiedByOrderId: json['occupied_by_order_id'] as String?,
+      createdAt: json['created_at'] as String?,
+    );
+  }
+}
+
+class FloorPlan {
+  const FloorPlan({this.halls = const [], this.tables = const []});
+
+  final List<Hall> halls;
+  final List<DiningTable> tables;
+
+  factory FloorPlan.fromJson(Map<String, dynamic> json) {
+    final halls = (json['halls'] as List<dynamic>? ?? [])
+        .map((e) => Hall.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+    final tables = (json['tables'] as List<dynamic>? ?? [])
+        .map((e) => DiningTable.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+    return FloorPlan(halls: halls, tables: tables);
+  }
+
+  List<DiningTable> tablesForHall(String? hallId, {bool activeOnly = true}) {
+    return tables.where((t) {
+      if (hallId != null && t.hallId != hallId) return false;
+      if (activeOnly && !t.active) return false;
+      return true;
+    }).toList()
+      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+  }
+}
+
+class Employee {
+  const Employee({
+    required this.id,
+    required this.name,
+    this.phone,
+    this.email,
+    this.jobTitle,
+    required this.joiningDate,
+    required this.active,
+    this.notes,
+    required this.fingerprintEnrolled,
+    this.fingerprintEnrolledAt,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  final String id;
+  final String name;
+  final String? phone;
+  final String? email;
+  final String? jobTitle;
+  final String joiningDate;
+  final bool active;
+  final String? notes;
+  final bool fingerprintEnrolled;
+  final String? fingerprintEnrolledAt;
+  final String createdAt;
+  final String updatedAt;
+
+  factory Employee.fromJson(Map<String, dynamic> json) {
+    return Employee(
+      id: json['id'] as String,
+      name: json['name'] as String,
+      phone: json['phone'] as String?,
+      email: json['email'] as String?,
+      jobTitle: json['job_title'] as String?,
+      joiningDate: json['joining_date'] as String? ?? '',
+      active: (json['active'] as num?)?.toInt() != 0,
+      notes: json['notes'] as String?,
+      fingerprintEnrolled: json['fingerprint_enrolled'] as bool? ?? false,
+      fingerprintEnrolledAt: json['fingerprint_enrolled_at'] as String?,
+      createdAt: json['created_at'] as String? ?? '',
+      updatedAt: json['updated_at'] as String? ?? '',
+    );
+  }
+}
+
+class AttendanceDay {
+  const AttendanceDay({
+    required this.id,
+    required this.employeeId,
+    required this.dayKey,
+    this.checkInAt,
+    this.checkOutAt,
+    required this.employeeName,
+    required this.workedMinutes,
+    this.createdAt,
+    this.updatedAt,
+  });
+
+  final String id;
+  final String employeeId;
+  final String dayKey;
+  final String? checkInAt;
+  final String? checkOutAt;
+  final String employeeName;
+  final int workedMinutes;
+  final String? createdAt;
+  final String? updatedAt;
+
+  bool get isCheckedIn => checkInAt != null && checkInAt!.isNotEmpty;
+  bool get isCheckedOut => checkOutAt != null && checkOutAt!.isNotEmpty;
+  bool get isComplete => isCheckedIn && isCheckedOut;
+
+  String get hoursLabel {
+    final h = workedMinutes ~/ 60;
+    final m = workedMinutes % 60;
+    return '${h}h ${m.toString().padLeft(2, '0')}m';
+  }
+
+  factory AttendanceDay.fromJson(Map<String, dynamic> json) {
+    return AttendanceDay(
+      id: json['id'] as String,
+      employeeId: json['employee_id'] as String,
+      dayKey: json['day_key'] as String,
+      checkInAt: json['check_in_at'] as String?,
+      checkOutAt: json['check_out_at'] as String?,
+      employeeName: json['employee_name'] as String? ?? '',
+      workedMinutes: (json['worked_minutes'] as num?)?.toInt() ?? 0,
+      createdAt: json['created_at'] as String?,
+      updatedAt: json['updated_at'] as String?,
+    );
+  }
+}
+
+class AttendanceSummary {
+  const AttendanceSummary({
+    required this.totalMinutes,
+    required this.daysWorked,
+    this.days = const [],
+  });
+
+  final int totalMinutes;
+  final int daysWorked;
+  final List<AttendanceDay> days;
+
+  String get hoursLabel {
+    final h = totalMinutes ~/ 60;
+    final m = totalMinutes % 60;
+    return '${h}h ${m.toString().padLeft(2, '0')}m';
+  }
+
+  factory AttendanceSummary.fromJson(Map<String, dynamic> json) {
+    final list = json['days'] as List<dynamic>? ?? [];
+    return AttendanceSummary(
+      totalMinutes: (json['total_minutes'] as num?)?.toInt() ?? 0,
+      daysWorked: (json['days_worked'] as num?)?.toInt() ?? 0,
+      days: list.map((e) => AttendanceDay.fromJson(Map<String, dynamic>.from(e as Map))).toList(),
+    );
+  }
+}
+
+class SalarySlip {
+  const SalarySlip({
+    required this.id,
+    required this.employeeId,
+    required this.employeeName,
+    this.employeePhone,
+    this.employeeJobTitle,
+    required this.fromDate,
+    required this.toDate,
+    required this.hourlyRateCents,
+    required this.totalMinutes,
+    required this.daysWorked,
+    required this.grossCents,
+    required this.generatedAt,
+  });
+
+  final String id;
+  final String employeeId;
+  final String employeeName;
+  final String? employeePhone;
+  final String? employeeJobTitle;
+  final String fromDate;
+  final String toDate;
+  final int hourlyRateCents;
+  final int totalMinutes;
+  final int daysWorked;
+  final int grossCents;
+  final String generatedAt;
+
+  String get hoursLabel {
+    final h = totalMinutes ~/ 60;
+    final m = totalMinutes % 60;
+    return '${h}h ${m.toString().padLeft(2, '0')}m';
+  }
+
+  factory SalarySlip.fromJson(Map<String, dynamic> json) {
+    return SalarySlip(
+      id: json['id'] as String,
+      employeeId: json['employee_id'] as String,
+      employeeName: json['employee_name'] as String? ?? '',
+      employeePhone: json['employee_phone'] as String?,
+      employeeJobTitle: json['employee_job_title'] as String?,
+      fromDate: json['from_date'] as String,
+      toDate: json['to_date'] as String,
+      hourlyRateCents: (json['hourly_rate_cents'] as num).toInt(),
+      totalMinutes: (json['total_minutes'] as num).toInt(),
+      daysWorked: (json['days_worked'] as num?)?.toInt() ?? 0,
+      grossCents: (json['gross_cents'] as num).toInt(),
+      generatedAt: json['generated_at'] as String? ?? '',
+    );
+  }
+}
+
+enum AdminSection {
+  booth,
+  menu,
+  products,
+  orders,
+  sales,
+  dailyReport,
+  analytics,
+  users,
+  staff,
+  tables,
+  settings,
+}
+

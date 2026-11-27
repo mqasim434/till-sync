@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/models/models.dart';
 import '../../providers.dart';
 import '../../theme/app_theme.dart';
+import '../shared_widgets/app_logo.dart';
 import '../shared_widgets/manual_host_screen.dart';
 
 class HostSetupScreen extends ConsumerStatefulWidget {
@@ -28,12 +30,42 @@ class _HostSetupScreenState extends ConsumerState<HostSetupScreen> {
       _manual = false;
     });
     try {
+      // On the admin laptop, start the local host first, then pair to it.
+      try {
+        final host = ref.read(hostProcessProvider);
+        if (host.isDesktopHostMachine) {
+          final ok = await host.ensureRunning();
+          debugPrint(
+            '[TillSync] Host ensureRunning=$ok error=${host.lastError} '
+            'dir=${host.lastServerDir} node=${host.lastNodePath}',
+          );
+          if (ok) {
+            final health = await ref.read(discoveryProvider).fetchHealth(host.localBaseUrl);
+            if (health != null && health.ok) {
+              await ref.read(sessionProvider.notifier).setHost(
+                    host.localBaseUrl,
+                    hostId: health.hostId,
+                  );
+              return;
+            }
+          }
+        }
+      } catch (e, st) {
+        debugPrint('[TillSync] Host bootstrap error: $e\n$st');
+      }
+
       final found = await ref.read(discoveryProvider).discover();
       if (!mounted) return;
       if (found != null) {
-        final api = ref.read(apiClientProvider)..setBaseUrl(found.baseUrl);
-        if (await api.health()) {
-          await ref.read(sessionProvider.notifier).setHost(found.baseUrl);
+        final health = await ref.read(discoveryProvider).fetchHealth(found.baseUrl);
+        if (health != null && health.ok) {
+          await ref.read(sessionProvider.notifier).setHostEndpoint(
+                HostEndpoint(
+                  host: found.host,
+                  port: found.port,
+                  hostId: health.hostId ?? found.hostId,
+                ),
+              );
           return;
         }
       }
@@ -64,6 +96,8 @@ class _HostSetupScreenState extends ConsumerState<HostSetupScreen> {
                   ? const Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        AppLogo.hero(heroTag: 'app-logo'),
+                        SizedBox(height: 24),
                         CircularProgressIndicator(),
                         SizedBox(height: 16),
                         Text('Looking for tillsync-host on the LAN…'),

@@ -3,7 +3,13 @@ import { z } from 'zod';
 import { orders } from '../db/db';
 import { requireAdmin, requireAuth } from '../middleware/auth';
 import { HttpError } from '../middleware/errorHandler';
-import { cancelOrder, submitOrder } from '../services/orderService';
+import {
+  cancelOrder,
+  applyOrderServiceCharge,
+  markOrderPaid,
+  submitOrder,
+  updateOrder,
+} from '../services/orderService';
 
 const itemSchema = z.object({
   id: z.string().min(1),
@@ -19,11 +25,13 @@ const submitBody = z.object({
   id: z.string().min(1),
   placed_by_user_id: z.string().min(1),
   table_number: z.string().max(40).nullable().optional(),
+  table_id: z.string().min(1).nullable().optional(),
   note: z.string().max(400).nullable().optional(),
   total_cents: z.number().int().nonnegative(),
   service_charge_cents: z.number().int().nonnegative().optional(),
   created_at: z.string().optional(),
   source: z.enum(['tablet', 'online']).optional(),
+  order_type: z.enum(['dine_in', 'takeaway', 'delivery']).optional(),
   items: z.array(itemSchema).min(1),
 });
 
@@ -32,20 +40,6 @@ function localDate(d = new Date()): string {
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
-}
-
-function rangeFromQuery(query: { date?: string; from?: string; to?: string }): { from: string; to: string } {
-  if (query.from && query.to) {
-    return { from: `${query.from}T00:00:00.000`, to: nextDay(`${query.to}T00:00:00.000`) };
-  }
-  const day = query.date ?? localDate();
-  return { from: `${day}T00:00:00.000`, to: nextDay(`${day}T00:00:00.000`) };
-}
-
-function nextDay(iso: string): string {
-  const d = new Date(iso);
-  d.setDate(d.getDate() + 1);
-  return d.toISOString();
 }
 
 export const orderRoutes: FastifyPluginAsync = async (app) => {
@@ -64,8 +58,12 @@ export const orderRoutes: FastifyPluginAsync = async (app) => {
         to: z.string().optional(),
       })
       .parse(request.query);
-    const range = rangeFromQuery(query);
-    return reply.send({ orders: orders.listByDateRange(range.from, range.to) });
+    // day_key is local calendar day — avoids UTC created_at ranges dropping PKT orders.
+    if (query.from && query.to) {
+      return reply.send({ orders: orders.listByDayKeyRange(query.from, query.to) });
+    }
+    const day = query.date ?? localDate();
+    return reply.send({ orders: orders.listByDayKey(day) });
   });
 
   app.patch('/api/orders/:id/cancel', async (request, reply) => {
@@ -75,7 +73,68 @@ export const orderRoutes: FastifyPluginAsync = async (app) => {
       const order = cancelOrder(id, auth.userId);
       return reply.send({ order });
     } catch (err) {
-      throw new HttpError(404, err instanceof Error ? err.message : 'Order not found');
+      const message = err instanceof Error ? err.message : 'Order not found';
+      const notFound = /not found/i.test(message);
+      throw new HttpError(notFound ? 404 : 400, message);
+    }
+  });
+
+  app.put('/api/orders/:id', async (request, reply) => {
+    requireAdmin(request);
+    const { id } = request.params as { id: string };
+    const body = z
+      .object({
+        table_number: z.string().max(40).nullable().optional(),
+        table_id: z.string().min(1).nullable().optional(),
+        note: z.string().max(400).nullable().optional(),
+        total_cents: z.number().int().nonnegative(),
+        order_type: z.enum(['dine_in', 'takeaway', 'delivery']).optional(),
+        items: z.array(itemSchema).min(1),
+      })
+      .parse(request.body);
+    try {
+      const order = updateOrder(id, body);
+      return reply.send({ order });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Could not update order';
+      const notFound = /not found/i.test(message);
+      throw new HttpError(notFound ? 404 : 400, message);
+    }
+  });
+
+  app.patch('/api/orders/:id/service-charge', async (request, reply) => {
+    requireAdmin(request);
+    const { id } = request.params as { id: string };
+    const body = z
+      .object({
+        service_charge_cents: z.number().int().nonnegative(),
+      })
+      .parse(request.body);
+    try {
+      const result = await applyOrderServiceCharge(id, body.service_charge_cents);
+      return reply.send({
+        order: result.order,
+        printed: result.printed,
+        print_error: result.print_error ?? null,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Could not print bill';
+      const notFound = /not found/i.test(message);
+      const clientError = /cancelled|service charge/i.test(message);
+      throw new HttpError(notFound ? 404 : clientError ? 400 : 500, message);
+    }
+  });
+
+  app.patch('/api/orders/:id/mark-paid', async (request, reply) => {
+    requireAdmin(request);
+    const { id } = request.params as { id: string };
+    try {
+      const order = markOrderPaid(id);
+      return reply.send({ order });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Order not found';
+      const notFound = /not found/i.test(message);
+      throw new HttpError(notFound ? 404 : 400, message);
     }
   });
 };

@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS orders (
   id TEXT PRIMARY KEY,
   placed_by_user_id TEXT NOT NULL,
   table_number TEXT,
+  table_id TEXT,
   status TEXT NOT NULL,
   total_cents INTEGER NOT NULL,
   service_charge_cents INTEGER NOT NULL DEFAULT 0,
@@ -42,6 +43,9 @@ CREATE TABLE IF NOT EXISTS orders (
   printed_at TEXT,
   synced_at TEXT,
   source TEXT NOT NULL DEFAULT 'tablet',
+  order_type TEXT NOT NULL DEFAULT 'dine_in',
+  payment_status TEXT NOT NULL DEFAULT 'unpaid',
+  paid_at TEXT,
   day_key TEXT,
   display_no INTEGER
 );
@@ -76,9 +80,28 @@ CREATE TABLE IF NOT EXISTS categories (
   created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS halls (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS dining_tables (
+  id TEXT PRIMARY KEY,
+  hall_id TEXT NOT NULL REFERENCES halls(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  UNIQUE(hall_id, name)
+);
+
 CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders(created_at);
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
 CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items(order_id);
 CREATE INDEX IF NOT EXISTS idx_stock_movements_product_id ON stock_movements(product_id);
 CREATE INDEX IF NOT EXISTS idx_products_category ON products(category);
 CREATE INDEX IF NOT EXISTS idx_users_name ON users(name);
+CREATE INDEX IF NOT EXISTS idx_dining_tables_hall_id ON dining_tables(hall_id);

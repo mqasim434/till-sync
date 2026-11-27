@@ -10,13 +10,22 @@ Offline LAN point-of-sale. The **admin desktop** runs the host (Node.js, source 
 
 ## Quick start
 
-### 1. Host
+### 1. Host (Node.js)
 
 ```bash
 cd server
 npm install
-npm run dev
+npm run build   # produces dist/ for production auto-start
+npm run dev     # or: npm start
 ```
+
+On the **admin Windows laptop**, the Flutter desktop app will try to **auto-start** the host on launch (and restart it if health checks fail). For that to work:
+
+1. Build the host once: `cd server && npm run build`
+2. Keep the `server/` folder next to the app (dev: repo `server/`; packaged: place `server/` or `host/` beside the `.exe` with `dist/index.js` + `node_modules`)
+3. Ensure `node` is on the system PATH
+
+Tablets never start the host — only the counter PC does.
 
 On first boot the host seeds a default admin user named `Admin` with PIN `1234`. It listens on `0.0.0.0:3000`, advertises as `tillsync-host`, and snapshots SQLite every 15 minutes into `server/backups/`.
 
@@ -40,9 +49,14 @@ flutter run -d windows
 
 Pair to the host (auto-discovery or IP), then sign in with name + PIN. Admins get Menu, Products, Orders, Analytics, Users, Settings. Waiters get the order-building menu only.
 
+## Production deploy
+
+See **[DEPLOY.md](DEPLOY.md)** for the full client-laptop + waiter-tablet install guide (build kit, folder layout, firewall, first login, backups, updates).
+
 ## Layout
 
 ```
 server/     Node.js + Fastify host
 client/     Flutter admin desktop + waiter tablet
+DEPLOY.md   Production deployment guide
 ```

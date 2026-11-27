@@ -18,7 +18,10 @@ class LocalDb {
   Stream<List<models.Product>> watchProducts() {
     return (db.select(db.products)
           ..where((t) => t.deleted.equals(0))
-          ..orderBy([(t) => OrderingTerm.asc(t.name)]))
+          ..orderBy([
+            (t) => OrderingTerm.asc(t.updatedAt),
+            (t) => OrderingTerm.asc(t.name),
+          ]))
         .watch()
         .map((rows) => rows.map(_mapProduct).toList());
   }
@@ -26,7 +29,10 @@ class LocalDb {
   Future<List<models.Product>> listProducts() async {
     final rows = await (db.select(db.products)
           ..where((t) => t.deleted.equals(0))
-          ..orderBy([(t) => OrderingTerm.asc(t.name)]))
+          ..orderBy([
+            (t) => OrderingTerm.asc(t.updatedAt),
+            (t) => OrderingTerm.asc(t.name),
+          ]))
         .get();
     return rows.map(_mapProduct).toList();
   }
@@ -64,6 +70,14 @@ class LocalDb {
   Future<List<OutboxData>> pendingOutbox() {
     return (db.select(db.outbox)
           ..where((t) => t.status.equals('pending'))
+          ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]))
+        .get();
+  }
+
+  /// Pending + permanently failed rows — keep these order IDs out of ghost purge.
+  Future<List<OutboxData>> unsyncedOutbox() {
+    return (db.select(db.outbox)
+          ..where((t) => t.status.isIn(['pending', 'failed']))
           ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]))
         .get();
   }
@@ -208,6 +222,7 @@ class LocalDb {
               id: Value(order.id),
               placedByUserId: Value(order.placedByUserId),
               tableNumber: Value(order.tableNumber),
+              tableId: Value(order.tableId),
               status: Value(order.status),
               totalCents: Value(order.totalCents),
               serviceChargeCents: Value(order.serviceChargeCents),
@@ -216,12 +231,18 @@ class LocalDb {
               cancelledAt: Value(order.cancelledAt),
               cancelledByUserId: Value(order.cancelledByUserId),
               syncedAt: Value(order.syncedAt),
+              printedAt: Value(order.printedAt),
               source: Value(order.source.name),
+              orderType: Value(order.orderType.apiName),
+              paymentStatus: Value(order.paymentStatus.apiName),
+              paidAt: Value(order.paidAt),
               displayNo: Value(order.displayNo),
             ),
           );
+      // Replace items fully — edit/sync can change line ids, so upsert alone duplicates.
+      await (db.delete(db.orderItems)..where((t) => t.orderId.equals(order.id))).go();
       for (final item in order.items) {
-        await db.into(db.orderItems).insertOnConflictUpdate(
+        await db.into(db.orderItems).insert(
               OrderItemsCompanion(
                 id: Value(item.id),
                 orderId: Value(item.orderId),
@@ -239,14 +260,86 @@ class LocalDb {
     return upsertOrderFromHost(order);
   }
 
+  /// Reverses local sale stock deductions for an order that never reached the host.
+  Future<void> restockOrder(String orderId) async {
+    final movements = await (db.select(db.stockMovements)
+          ..where((t) => t.orderId.equals(orderId) & t.delta.isSmallerThanValue(0)))
+        .get();
+    if (movements.isEmpty) return;
+    final byProduct = <String, int>{};
+    for (final m in movements) {
+      byProduct[m.productId] = (byProduct[m.productId] ?? 0) + (-m.delta);
+    }
+    final now = DateTime.now().toUtc().toIso8601String();
+    await db.transaction(() async {
+      for (final entry in byProduct.entries) {
+        final product =
+            await (db.select(db.products)..where((t) => t.id.equals(entry.key))).getSingleOrNull();
+        if (product == null || product.trackQty == 0) continue;
+        await (db.update(db.products)..where((t) => t.id.equals(entry.key))).write(
+          ProductsCompanion(
+            stockQty: Value(product.stockQty + entry.value),
+            updatedAt: Value(now),
+          ),
+        );
+        await db.into(db.stockMovements).insert(
+              StockMovementsCompanion(
+                id: Value(_uuid.v4()),
+                productId: Value(entry.key),
+                delta: Value(entry.value),
+                reason: const Value('sync_fail_restock'),
+                orderId: Value(orderId),
+                createdAt: Value(now),
+              ),
+            );
+      }
+      // Drop original sale rows so a second restock/delete cannot double-apply.
+      await (db.delete(db.stockMovements)
+            ..where((t) => t.orderId.equals(orderId) & t.delta.isSmallerThanValue(0)))
+          .go();
+    });
+  }
+
+  Future<void> deleteOrderLocally(String orderId) async {
+    await restockOrder(orderId);
+    await db.transaction(() async {
+      await (db.delete(db.orderItems)..where((t) => t.orderId.equals(orderId))).go();
+      await (db.delete(db.stockMovements)..where((t) => t.orderId.equals(orderId))).go();
+      await (db.delete(db.orders)..where((t) => t.id.equals(orderId))).go();
+    });
+  }
+
+  /// Removes local orders for [dayYmd] that are not on the host and not pending sync.
+  Future<int> purgeGhostOrdersForDay({
+    required String dayYmd,
+    required Set<String> hostOrderIds,
+    required Set<String> keepIds,
+  }) async {
+    final rows = await db.select(db.orders).get();
+    var removed = 0;
+    for (final row in rows) {
+      final created = DateTime.tryParse(row.createdAt)?.toLocal();
+      if (created == null) continue;
+      final ymd =
+          '${created.year.toString().padLeft(4, '0')}-${created.month.toString().padLeft(2, '0')}-${created.day.toString().padLeft(2, '0')}';
+      if (ymd != dayYmd) continue;
+      if (hostOrderIds.contains(row.id) || keepIds.contains(row.id)) continue;
+      await deleteOrderLocally(row.id);
+      removed++;
+    }
+    return removed;
+  }
+
   Future<String> submitOrder({
     required String userId,
     required List<models.CartLine> lines,
     String? tableNumber,
+    String? tableId,
     String? customerName,
     int taxBps = 0,
     int serviceChargeCents = 0,
     models.OrderSource source = models.OrderSource.tablet,
+    models.OrderType orderType = models.OrderType.dineIn,
   }) async {
     if (lines.isEmpty) {
       throw StateError('Cart is empty');
@@ -273,7 +366,8 @@ class LocalDb {
     }
 
     final tax = (subtotal * taxBps / 10000).round();
-    final service = serviceChargeCents < 0 ? 0 : serviceChargeCents;
+    // Service/delivery charges are applied later at the order booth.
+    final service = 0;
     final total = subtotal + tax + service;
     final note = (customerName == null || customerName.trim().isEmpty) ? null : customerName.trim();
 
@@ -281,12 +375,14 @@ class LocalDb {
       'id': orderId,
       'placed_by_user_id': userId,
       'table_number': tableNumber?.trim().isEmpty == true ? null : tableNumber?.trim(),
+      'table_id': tableId,
       'note': note,
       'status': 'placed',
       'total_cents': total,
       'service_charge_cents': service,
       'created_at': now,
       'source': source.name,
+      'order_type': orderType.apiName,
       'items': items.map((i) => i.toJson()).toList(),
     };
 
@@ -296,12 +392,14 @@ class LocalDb {
               id: Value(orderId),
               placedByUserId: Value(userId),
               tableNumber: Value(tableNumber),
+              tableId: Value(tableId),
               status: const Value('placed'),
               totalCents: Value(total),
               serviceChargeCents: Value(service),
               note: Value(note),
               createdAt: Value(now),
               source: Value(source.name),
+              orderType: Value(orderType.apiName),
             ),
           );
 
@@ -398,6 +496,7 @@ class LocalDb {
       id: row.id,
       placedByUserId: row.placedByUserId,
       tableNumber: row.tableNumber,
+      tableId: row.tableId,
       status: row.status,
       totalCents: row.totalCents,
       serviceChargeCents: row.serviceChargeCents,
@@ -406,9 +505,13 @@ class LocalDb {
       cancelledAt: row.cancelledAt,
       cancelledByUserId: row.cancelledByUserId,
       syncedAt: row.syncedAt,
+      printedAt: row.printedAt,
       placedByName: placer?.name,
       items: mapped,
       source: models.OrderSource.fromName(row.source),
+      orderType: models.OrderType.fromName(row.orderType),
+      paymentStatus: models.PaymentStatus.fromName(row.paymentStatus),
+      paidAt: row.paidAt,
       displayNo: row.displayNo,
     );
   }

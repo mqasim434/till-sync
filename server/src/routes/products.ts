@@ -8,19 +8,19 @@ import { broadcast } from '../ws/broadcast';
 
 const upsertBody = z.object({
   id: z.string().uuid().optional(),
-  name: z.string().min(1),
+  name: z.string().min(1).max(120),
   price_cents: z.number().int().nonnegative(),
   stock_qty: z.number().int(),
-  category: z.string().nullable().optional(),
-  description: z.string().nullable().optional(),
-  image_url: z.string().nullable().optional(),
+  category: z.string().max(40).nullable().optional(),
+  description: z.string().max(400).nullable().optional(),
+  image_url: z.string().max(2000).nullable().optional(),
   available: z.boolean().optional(),
   track_qty: z.boolean().optional(),
   variants: z
     .array(
       z.object({
         id: z.string().min(1),
-        name: z.string().min(1),
+        name: z.string().min(1).max(80),
         price_cents: z.number().int().nonnegative(),
       }),
     )

@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:bcrypt/bcrypt.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -8,8 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../device.dart';
 import '../../domain/models/models.dart';
+import '../../domain/validation_limits.dart';
 import '../../providers.dart';
 import '../../theme/app_theme.dart';
+import '../shared_widgets/app_logo.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -53,8 +53,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   Future<void> _submit() async {
     if (_busy) return;
-    if (_pin.length < 4) {
-      setState(() => _error = 'Enter a 4-digit PIN.');
+    if (_pin.length < ValidationLimits.pinMin || _pin.length > ValidationLimits.pinMax) {
+      setState(() => _error = 'Enter a ${ValidationLimits.pinMin}–${ValidationLimits.pinMax} digit PIN.');
       return;
     }
     setState(() {
@@ -88,7 +88,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           final local = await _tryOffline();
           if (local) return;
           throw StateError(
-            'Can’t reach the host${host == null ? '' : ' at $host'}. Start it with npm run dev in server/.',
+            'Can’t reach the host${host == null ? '' : ' at $host'}. '
+            'On the counter PC the app should start the host automatically — wait a few seconds and retry, '
+            'or open Settings / Change host.',
           );
         }
         final status = err.response?.statusCode;
@@ -141,11 +143,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   void _digit(String d) {
-    if (_pin.length >= 8) return;
-    setState(() => _pin += d);
-    if (_pin.length == 4) {
-      unawaited(_submit());
-    }
+    if (_pin.length >= ValidationLimits.pinMax) return;
+    setState(() {
+      _pin += d;
+      _error = null;
+    });
   }
 
   @override
@@ -161,8 +163,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text('TillSync', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
-                  const SizedBox(height: 4),
+                  const AppLogo.hero(heroTag: 'app-logo'),
+                  const SizedBox(height: 16),
                   Text(
                     isWaiterDevice ? 'Waiter sign in' : 'Enter your staff name and PIN',
                     style: const TextStyle(color: TillColors.muted),
@@ -175,17 +177,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   TextField(
                     controller: _name,
                     textInputAction: TextInputAction.next,
-                    decoration: InputDecoration(labelText: isWaiterDevice ? 'Waiter name' : 'Name'),
+                    maxLength: ValidationLimits.userName,
+                    decoration: InputDecoration(
+                      labelText: isWaiterDevice ? 'Waiter name' : 'Name',
+                      counterText: '',
+                    ),
                   ),
                   const SizedBox(height: 16),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
-                    children: List.generate(4, (i) {
+                    children: List.generate(ValidationLimits.pinMax, (i) {
                       final filled = i < _pin.length;
                       return Container(
-                        width: 16,
-                        height: 16,
-                        margin: const EdgeInsets.symmetric(horizontal: 8),
+                        width: 12,
+                        height: 12,
+                        margin: const EdgeInsets.symmetric(horizontal: 5),
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           color: filled ? TillColors.primary : Colors.transparent,
@@ -193,6 +199,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         ),
                       );
                     }),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    '${ValidationLimits.pinMin}–${ValidationLimits.pinMax} digits · tap Sign in',
+                    style: TextStyle(color: TillColors.muted, fontSize: 12),
                   ),
                   const SizedBox(height: 16),
                   _Keypad(

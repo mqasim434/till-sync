@@ -52,7 +52,11 @@ export function getBackupStatus(): { last_snapshot_at: string | null; last_snaps
 }
 
 export function startBackupService(): NodeJS.Timeout {
-  snapshotDatabase();
+  try {
+    snapshotDatabase();
+  } catch (err) {
+    console.error('[backup] initial snapshot failed', err);
+  }
   const timer = setInterval(() => {
     try {
       snapshotDatabase();

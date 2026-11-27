@@ -1,8 +1,10 @@
+import 'package:dio/dio.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../data/api/api_client.dart';
 import '../../domain/models/models.dart';
 import '../../providers.dart';
 import '../../theme/app_theme.dart';
@@ -34,10 +36,24 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
     final to = DateTime.now();
     final from = to.subtract(Duration(days: _rangeDays - 1));
     try {
-      final summary = await ref.read(apiClientProvider).fetchAnalytics(
-            from: DateFormat('yyyy-MM-dd').format(from),
-            to: DateFormat('yyyy-MM-dd').format(to),
-          );
+      final session = ref.read(sessionProvider);
+      final api = ref.read(apiClientProvider);
+      final host = session.hostBaseUrl;
+      if (host == null || host.isEmpty) {
+        throw StateError('No host configured. Open Change host and connect.');
+      }
+      api.setBaseUrl(host);
+      final userId = session.userId;
+      final role = session.role;
+      if (userId == null || role == null) {
+        throw StateError('Sign in again to load analytics.');
+      }
+      api.setAuth(userId: userId, role: role.name);
+
+      final summary = await api.fetchAnalytics(
+        from: DateFormat('yyyy-MM-dd').format(from),
+        to: DateFormat('yyyy-MM-dd').format(to),
+      );
       if (!mounted) return;
       setState(() {
         _data = summary;
@@ -46,7 +62,11 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = 'Could not load analytics. Host must be online.';
+        _error = e is DioException
+            ? messageFromDio(e)
+            : e is StateError
+                ? e.message
+                : 'Could not load analytics: $e';
         _loading = false;
       });
     }

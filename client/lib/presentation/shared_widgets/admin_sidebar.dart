@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../domain/models/models.dart';
 import '../../theme/app_theme.dart';
+import 'app_logo.dart';
 
 class AdminSidebar extends StatelessWidget {
   const AdminSidebar({
@@ -26,31 +27,8 @@ class AdminSidebar extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const Padding(
-            padding: EdgeInsets.fromLTRB(24, 24, 24, 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Jugno Sajji',
-                  style: TextStyle(
-                    color: Color(0xFFFEFCFF),
-                    fontSize: 24,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.24,
-                    height: 32 / 24,
-                  ),
-                ),
-                SizedBox(height: 8),
-                Text(
-                  'Best Sajji in Town',
-                  style: TextStyle(
-                    color: TillColors.sidebarMuted,
-                    fontSize: 14,
-                    height: 20 / 14,
-                  ),
-                ),
-              ],
-            ),
+            padding: EdgeInsets.fromLTRB(24, 28, 24, 20),
+            child: Center(child: AppLogo.sidebar()),
           ),
           const Divider(height: 1, color: Color(0x33C6C6CD)),
           Expanded(
@@ -78,11 +56,31 @@ class AdminSidebar extends StatelessWidget {
                   'Orders',
                 ),
                 _item(
+                  AdminSection.sales,
+                  Icons.point_of_sale_outlined,
+                  'Sales',
+                ),
+                _item(
+                  AdminSection.dailyReport,
+                  Icons.summarize_outlined,
+                  'Daily Report',
+                ),
+                _item(
                   AdminSection.analytics,
                   Icons.bar_chart_outlined,
                   'Analytics',
                 ),
                 _item(AdminSection.users, Icons.groups_outlined, 'Users'),
+                _item(
+                  AdminSection.staff,
+                  Icons.badge_outlined,
+                  'Staff Management',
+                ),
+                _item(
+                  AdminSection.tables,
+                  Icons.table_restaurant_outlined,
+                  'Tables',
+                ),
                 _item(
                   AdminSection.settings,
                   Icons.settings_outlined,
@@ -171,7 +169,7 @@ class AdminSidebar extends StatelessWidget {
                   size: 18,
                   color: active
                       ? Colors.white
-                      : TillColors.sidebarMuted.withValues(alpha: 0.7),
+                      : Colors.white.withValues(alpha: 0.7),
                 ),
                 const SizedBox(width: 16),
                 Text(
@@ -179,7 +177,7 @@ class AdminSidebar extends StatelessWidget {
                   style: TextStyle(
                     color: active
                         ? const Color(0xFFFEFCFF)
-                        : TillColors.sidebarMuted.withValues(alpha: 0.7),
+                        : Colors.white.withValues(alpha: 0.7),
                     fontWeight: FontWeight.w600,
                     fontSize: 16,
                     letterSpacing: 0.6,

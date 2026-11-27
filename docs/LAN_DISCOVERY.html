@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>TillSync LAN Discovery (UDP + host ID)</title>
+  <style>
+    @page { margin: 18mm 16mm; }
+    body {
+      font-family: "Segoe UI", Calibri, Arial, sans-serif;
+      color: #191c1e;
+      line-height: 1.45;
+      font-size: 11pt;
+      max-width: 780px;
+      margin: 0 auto;
+    }
+    h1 { font-size: 22pt; margin: 0 0 10px; letter-spacing: -0.3px; }
+    h2 { font-size: 14pt; margin: 22px 0 8px; border-bottom: 1px solid #d0d7e2; padding-bottom: 4px; }
+    h3 { font-size: 12pt; margin: 16px 0 6px; }
+    p, li { margin: 6px 0; }
+    blockquote {
+      margin: 10px 0;
+      padding: 8px 14px;
+      border-left: 4px solid #0051d5;
+      background: #f3f6fb;
+      color: #123;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      margin: 10px 0 14px;
+      font-size: 10.5pt;
+    }
+    th, td {
+      border: 1px solid #c9d2df;
+      padding: 7px 9px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th { background: #eef3fa; }
+    code, pre {
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 9.5pt;
+    }
+    code {
+      background: #f2f4f7;
+      padding: 1px 5px;
+      border-radius: 3px;
+    }
+    pre {
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 12px 14px;
+      border-radius: 8px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .meta { color: #5b6472; margin-bottom: 18px; }
+    a { color: #0051d5; text-decoration: none; }
+    ul { padding-left: 20px; }
+    hr { border: none; border-top: 1px solid #dde3ec; margin: 18px 0; }
+  </style>
+</head>
+<body>
+  <h1>TillSync LAN Discovery (UDP + host ID)</h1>
+  <p class="meta">Theory and implementation of automatic LAN IP discovery for mobile clients.</p>
+
+  <p>This document explains <strong>why</strong> mobile clients can find the counter PC after an IP change, and <strong>how</strong> TillSync implements that — especially the UDP broadcast path.</p>
+
+  <h2>The problem</h2>
+  <p>TillSync is an <strong>offline LAN POS</strong>:</p>
+  <ul>
+    <li>One <strong>Windows counter PC</strong> runs the Node host (<code>http://&lt;lan-ip&gt;:3000</code>).</li>
+    <li><strong>Waiter tablets</strong> talk to that host over Wi‑Fi (REST + WebSocket).</li>
+  </ul>
+  <p>DHCP often changes the counter PC’s IP (<code>192.168.1.20</code> → <code>192.168.1.47</code>).
+  If tablets only stored the old IP, they would stay offline until someone rescanned a QR code.</p>
+  <p>So the design goal is:</p>
+  <blockquote>Pair once to a <strong>stable venue identity</strong>, then <strong>rediscover the current IP</strong> automatically on the LAN.</blockquote>
+
+  <h2>Core idea: identity ≠ address</h2>
+  <table>
+    <thead>
+      <tr><th>Concept</th><th>What it is</th><th>Changes when IP changes?</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>IP:port</strong></td><td>Network address (<code>192.168.1.20:3000</code>)</td><td>Yes</td></tr>
+      <tr><td><strong><code>host_id</code></strong></td><td>UUID saved in host SQLite settings</td><td>No (generated once)</td></tr>
+    </tbody>
+  </table>
+  <p>Flow:</p>
+  <ol>
+    <li>First pair (QR / Find host / manual IP) → tablet saves <code>host_id</code> + last <code>hostBaseUrl</code>.</li>
+    <li>Later, if health/WebSocket fails → tablet asks the LAN “who is TillSync?”.</li>
+    <li>Host replies with its <strong>current</strong> <code>lan_ip</code> + same <code>host_id</code>.</li>
+    <li>Tablet updates saved IP and reconnects — <strong>no QR</strong>.</li>
+  </ol>
+  <p>QR remains the last resort when the network blocks discovery.</p>
+
+  <h2>Discovery stack (layered)</h2>
+  <p>TillSync does <strong>not</strong> rely on UDP alone. Client discovery order:</p>
+  <pre>1) Probe last saved IP  →  GET /api/health  (verify host_id)
+2) UDP broadcast        →  ask LAN, match host_id
+3) mDNS / Bonjour       →  browse tillsync-host, verify host_id
+4) localhost            →  desktop admin on same PC only</pre>
+  <p>If all fail → UI shows Scan QR / enter IP.</p>
+  <p>UDP is the <strong>primary rediscovery</strong> path because many restaurant routers break multicast (mDNS) but still allow subnet broadcast.</p>
+
+  <h2>Theory: UDP broadcast discovery</h2>
+  <h3>Why UDP?</h3>
+  <ul>
+    <li><strong>No prior IP needed</strong> — tablet can shout to the whole subnet.</li>
+    <li><strong>Lightweight</strong> — one short request, one short reply.</li>
+    <li>Works on many home/SMB Wi‑Fi networks where mDNS is flaky.</li>
+  </ul>
+  <h3>Broadcast vs unicast</h3>
+  <ul>
+    <li><strong>Unicast</strong>: send to one known IP (needs address already).</li>
+    <li><strong>Broadcast</strong>: send to <code>255.255.255.255</code> (or <code>x.x.x.255</code>) so every device on the subnet can hear it.</li>
+  </ul>
+  <p>The tablet does not know the host IP, so it broadcasts a magic string.
+  Only the TillSync host understands that magic and replies <strong>unicast</strong> back to the tablet’s address/port.</p>
+  <pre>Tablet                         LAN                          Host PC
+  |                             |                              |
+  |--- UDP "TILLSYNC_DISCOVER" -->|--- broadcast -------------->|
+  |                             |                              |
+  |                             |   (only TillSync replies)    |
+  |&lt;-- UDP JSON { lan_ip, ... }-|&lt;--------- unicast -----------|
+  |                             |                              |
+  |--- HTTP GET /api/health --->|                              |
+  |&lt;-- { ok, host_id, ... } ----|                              |</pre>
+  <h3>Why verify with HTTP after UDP?</h3>
+  <p>UDP replies can be forged on a LAN. TillSync always:</p>
+  <ol>
+    <li>Takes <code>lan_ip</code> + <code>port</code> from the UDP JSON.</li>
+    <li>Calls <code>GET http://&lt;lan_ip&gt;:&lt;port&gt;/api/health</code>.</li>
+    <li>Accepts only if <code>ok: true</code> and <code>host_id</code> matches the paired venue (when known).</li>
+  </ol>
+  <p>So UDP finds candidates; <strong>health is the trust check</strong>.</p>
+
+  <h2>Protocol details</h2>
+  <h3>Ports</h3>
+  <table>
+    <thead>
+      <tr><th>Protocol</th><th>Port</th><th>Purpose</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>HTTP / WebSocket</td><td><strong>TCP 3000</strong></td><td>API + live sync</td></tr>
+      <tr><td>Discovery</td><td><strong>UDP 41234</strong></td><td>“Who is the host?”</td></tr>
+    </tbody>
+  </table>
+  <p>Windows Firewall must allow <strong>both</strong> on Private networks.</p>
+  <h3>Request (tablet → LAN)</h3>
+  <ul>
+    <li>Transport: UDP</li>
+    <li>Destination: <code>255.255.255.255:41234</code> and each local iface’s <code>*.*.*.255:41234</code></li>
+    <li>Payload (UTF-8 text):</li>
+  </ul>
+  <pre>TILLSYNC_DISCOVER</pre>
+  <h3>Reply (host → tablet)</h3>
+  <p>Unicast UDP JSON:</p>
+  <pre>{
+  "service": "tillsync-host",
+  "host_id": "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
+  "port": 3000,
+  "lan_ip": "192.168.1.47",
+  "api_version": 4
+}</pre>
+
+  <h2>Implementation map</h2>
+  <h3>Server (Node host)</h3>
+  <p><strong>File:</strong> <code>server/src/services/discoveryService.ts</code></p>
+  <p>On host start (<code>server/src/index.ts</code>):</p>
+  <ol>
+    <li><code>settings.ensureHostId()</code> — load or create UUID in SQLite <code>settings</code> table (<code>host_id</code>).</li>
+    <li><code>startDiscovery({ httpPort, hostId, apiVersion, locationName })</code>:
+      <ul>
+        <li>Publishes <strong>mDNS</strong> as <code>tillsync-host</code> with TXT <code>host_id</code>.</li>
+        <li>Binds <strong>UDP 41234</strong>, listens for <code>TILLSYNC_DISCOVER</code>, replies with JSON above.</li>
+      </ul>
+    </li>
+  </ol>
+  <p><strong>Health</strong> (<code>server/src/routes/index.ts</code>):</p>
+  <pre>GET /api/health
+→ { ok, service, api_version, host_id, ... }</pre>
+  <p><strong>Pairing QR</strong> (<code>server/src/routes/settings.ts</code>):</p>
+  <pre>tillsync://pair?host_id=...&amp;ip=...&amp;port=3000</pre>
+  <p>Legacy <code>ip:port</code> still works on the client.</p>
+
+  <h3>Client (Flutter tablet / desktop)</h3>
+  <p><strong>File:</strong> <code>client/lib/data/api/discovery_service.dart</code></p>
+  <ul>
+    <li><code>discover(lastBaseUrl:, expectedHostId:)</code> — layered discovery.</li>
+    <li><code>_udpDiscover()</code>:
+      <ul>
+        <li><code>RawDatagramSocket.bind(...)</code></li>
+        <li><code>broadcastEnabled = true</code></li>
+        <li>send magic to <code>255.255.255.255</code> + subnet broadcasts</li>
+        <li>parse JSON replies, filter by <code>host_id</code> when paired</li>
+        <li>probe <code>/api/health</code> before accepting</li>
+      </ul>
+    </li>
+  </ul>
+  <p><strong>Persistence:</strong> <code>client/lib/data/prefs/app_prefs.dart</code></p>
+  <ul>
+    <li><code>host_base_url</code> — last known HTTP base</li>
+    <li><code>host_id</code> — stable venue id</li>
+  </ul>
+  <p><strong>Silent reconnect:</strong> <code>client/lib/data/sync/sync_engine.dart</code> + <code>client/lib/providers.dart</code></p>
+  <p>When health fails or WebSocket stays down:</p>
+  <ol>
+    <li>Call rediscovery with saved <code>hostId</code>.</li>
+    <li>Update API base URL + WebSocket URL.</li>
+    <li>Persist new IP via <code>setHostEndpoint</code>.</li>
+    <li>Reconnect without logging the waiter out.</li>
+  </ol>
+
+  <h2>First pair vs later reconnect</h2>
+  <h3>First pair</h3>
+  <ol>
+    <li>Waiter scans QR (or Find host / types IP).</li>
+    <li>Client hits <code>/api/health</code>, stores <code>host_id</code> + URL.</li>
+    <li>Login works as usual.</li>
+  </ol>
+  <h3>Later (IP changed)</h3>
+  <ol>
+    <li>Saved IP fails health / WS.</li>
+    <li>UDP broadcast finds host with same <code>host_id</code>.</li>
+    <li>Tablet saves new <code>http://&lt;new-ip&gt;:3000</code>.</li>
+    <li>Sync resumes (short “Connecting…”).</li>
+  </ol>
+  <h3>Multiple TillSync hosts on one Wi‑Fi</h3>
+  <p>Only the host whose <code>host_id</code> matches the tablet’s saved id is accepted.
+  Wrong venue / neighbor PC cannot steal the tablet silently.</p>
+
+  <h2>What can still block discovery</h2>
+  <p>These are <strong>network</strong> limits, not app bugs:</p>
+  <ul>
+    <li><strong>AP / client isolation</strong> (guest Wi‑Fi) — tablets cannot see the PC at all.</li>
+    <li>Firewall missing <strong>UDP 41234</strong> inbound on the host.</li>
+    <li>Different VLANs / SSIDs.</li>
+    <li>Corporate networks that drop broadcast.</li>
+  </ul>
+  <p>Then QR / manual IP is required. Prefer:</p>
+  <ul>
+    <li>Same SSID for PC + tablets</li>
+    <li>Isolation off</li>
+    <li>DHCP reservation / static IP on the counter PC (belt-and-suspenders)</li>
+  </ul>
+  <p>See also <code>DEPLOY.md</code> firewall rules.</p>
+
+  <h2>Quick mental model</h2>
+  <pre>host_id  = “which restaurant host am I paired to?”
+UDP      = “where is that host on the LAN right now?”
+health   = “prove it, then use TCP 3000 for real traffic”
+QR       = “human fallback when the LAN won’t help”</pre>
+  <p>That is the theory and the implementation of TillSync’s automatic LAN IP fetch for mobile clients.</p>
+</body>
+</html>

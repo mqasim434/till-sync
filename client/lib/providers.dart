@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'data/api/api_client.dart';
 import 'data/api/discovery_service.dart';
+import 'data/host/host_process.dart';
 import 'data/local_db/local_db.dart';
 import 'data/prefs/app_prefs.dart';
 import 'data/sync/sync_engine.dart';
@@ -17,6 +18,10 @@ final localDbProvider = Provider<LocalDb>((ref) {
   throw UnimplementedError('LocalDb must be overridden in main()');
 });
 
+final hostProcessProvider = Provider<HostProcessService>((ref) {
+  throw UnimplementedError('HostProcessService must be overridden in main()');
+});
+
 final apiClientProvider = Provider<ApiClient>((ref) => ApiClient());
 final discoveryProvider = Provider<DiscoveryService>((ref) => DiscoveryService());
 
@@ -26,8 +31,20 @@ class SessionNotifier extends Notifier<DeviceSession> {
   @override
   DeviceSession build() => ref.read(appPrefsProvider).read();
 
-  Future<void> setHost(String baseUrl) async {
-    final next = state.copyWith(hostBaseUrl: baseUrl);
+  Future<void> setHost(String baseUrl, {String? hostId}) async {
+    final next = state.copyWith(
+      hostBaseUrl: baseUrl,
+      hostId: hostId ?? state.hostId,
+    );
+    await _persist(next);
+  }
+
+  /// Persist a rediscovered endpoint (new IP, same venue host_id).
+  Future<void> setHostEndpoint(HostEndpoint endpoint) async {
+    final next = state.copyWith(
+      hostBaseUrl: endpoint.baseUrl,
+      hostId: endpoint.hostId ?? state.hostId,
+    );
     await _persist(next);
   }
 
@@ -59,6 +76,16 @@ final productsProvider = StreamProvider<List<Product>>((ref) {
 final categoriesProvider = StreamProvider<List<MenuCategory>>((ref) {
   return ref.watch(localDbProvider).watchCategories();
 });
+
+final floorPlanProvider = StateNotifierProvider<FloorPlanNotifier, FloorPlan>((ref) {
+  return FloorPlanNotifier();
+});
+
+class FloorPlanNotifier extends StateNotifier<FloorPlan> {
+  FloorPlanNotifier() : super(const FloorPlan());
+
+  void replace(FloorPlan plan) => state = plan;
+}
 
 final ordersProvider = StreamProvider<List<Order>>((ref) {
   return ref.watch(localDbProvider).watchOrders();
@@ -115,6 +142,8 @@ class CartNotifier extends Notifier<List<CartLine>> {
 
   void clear() => state = [];
 
+  void replaceAll(List<CartLine> lines) => state = List<CartLine>.from(lines);
+
   int get subtotalCents => state.fold(0, (sum, line) => sum + line.lineTotalCents);
 }
 
@@ -139,6 +168,13 @@ class SyncController {
       onStatus: (snapshot) {
         _ref.read(linkStateProvider.notifier).state = snapshot.link;
       },
+      onFloor: (floor) {
+        _ref.read(floorPlanProvider.notifier).replace(floor);
+      },
+      onRediscover: _rediscover,
+      onHostResolved: (endpoint) async {
+        await _ref.read(sessionProvider.notifier).setHostEndpoint(endpoint);
+      },
     );
     _listen();
   }
@@ -156,9 +192,46 @@ class SyncController {
     }, fireImmediately: true);
   }
 
+  Future<HostEndpoint?> _rediscover() async {
+    final session = _ref.read(sessionProvider);
+    final discovery = _ref.read(discoveryProvider);
+    try {
+      // Desktop admin: prefer bringing the local host back first.
+      try {
+        final host = _ref.read(hostProcessProvider);
+        if (host.isDesktopHostMachine) {
+          final started = await host.ensureRunning();
+          if (started) {
+            final health = await discovery.fetchHealth(host.localBaseUrl);
+            if (health != null && health.ok) {
+              if (session.hostId == null ||
+                  session.hostId!.isEmpty ||
+                  health.hostId == null ||
+                  health.hostId == session.hostId) {
+                return HostEndpoint(
+                  host: '127.0.0.1',
+                  port: host.port,
+                  hostId: health.hostId ?? session.hostId,
+                );
+              }
+            }
+          }
+        }
+      } catch (_) {}
+
+      return await discovery.discover(
+        lastBaseUrl: session.hostBaseUrl,
+        expectedHostId: session.hostId,
+        timeout: const Duration(seconds: 4),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _maybeStart(DeviceSession session) async {
     if (!session.isPaired || !session.isLoggedIn) return;
-    final key = '${session.hostBaseUrl}|${session.userId}';
+    final key = '${session.hostId ?? ''}|${session.hostBaseUrl}|${session.userId}';
     if (_started && _activeKey == key) return;
     if (_starting) {
       _restartQueued = true;
@@ -166,29 +239,43 @@ class SyncController {
     }
     _starting = true;
     try {
-      var baseUrl = session.hostBaseUrl!;
-      final api = _ref.read(apiClientProvider)..setBaseUrl(baseUrl);
+      final api = _ref.read(apiClientProvider);
+      final discovery = _ref.read(discoveryProvider);
+      var baseUrl = session.hostBaseUrl;
+      var hostId = session.hostId;
+
+      if (baseUrl != null && baseUrl.isNotEmpty) {
+        api.setBaseUrl(baseUrl);
+      }
       api.setAuth(userId: session.userId!, role: session.role!.name);
-      if (!await api.health()) {
-        const local = 'http://127.0.0.1:3000';
-        if (await api.healthAt(local)) {
-          baseUrl = local;
-          await _ref.read(sessionProvider.notifier).setHost(baseUrl);
-        } else {
-          try {
-            final found = await _ref.read(discoveryProvider).discover();
-            if (found != null) {
-              baseUrl = found.baseUrl;
-              await _ref.read(sessionProvider.notifier).setHost(baseUrl);
-            }
-          } catch (_) {}
+
+      final healthy = baseUrl != null && baseUrl.isNotEmpty && await api.health();
+      if (!healthy) {
+        final found = await _rediscover();
+        if (found != null) {
+          baseUrl = found.baseUrl;
+          hostId = found.hostId ?? hostId;
+          await _ref.read(sessionProvider.notifier).setHostEndpoint(found);
+          api.setBaseUrl(baseUrl);
         }
       }
 
-      if (_started && _activeKey == '$baseUrl|${session.userId}') return;
+      if (baseUrl == null || baseUrl.isEmpty) return;
+
+      // Capture host_id from health when missing (legacy pair upgrade).
+      if (hostId == null || hostId.isEmpty) {
+        final health = await discovery.fetchHealth(baseUrl);
+        if (health?.hostId != null && health!.hostId!.isNotEmpty) {
+          hostId = health.hostId;
+          await _ref.read(sessionProvider.notifier).setHost(baseUrl, hostId: hostId);
+        }
+      }
+
+      final nextKey = '${hostId ?? ''}|$baseUrl|${session.userId}';
+      if (_started && _activeKey == nextKey) return;
       await _engine.stop();
       _started = true;
-      _activeKey = '$baseUrl|${session.userId}';
+      _activeKey = nextKey;
       await _engine.start(userId: session.userId!, role: session.role!.name, baseUrl: baseUrl);
       try {
         final settings = await api.fetchSettings();
@@ -196,6 +283,13 @@ class SyncController {
         _ref.read(currencyProvider.notifier).state = settings.currency;
         _ref.read(serviceChargeModeProvider.notifier).state = settings.serviceChargeMode;
         _ref.read(serviceChargeBpsProvider.notifier).state = settings.serviceChargeBps;
+        if ((hostId == null || hostId.isEmpty) && settings.hostId != null) {
+          await _ref.read(sessionProvider.notifier).setHost(baseUrl, hostId: settings.hostId);
+        }
+      } catch (_) {}
+      try {
+        final floor = await api.fetchFloor();
+        _ref.read(floorPlanProvider.notifier).replace(floor);
       } catch (_) {}
     } finally {
       _starting = false;
@@ -216,6 +310,9 @@ class SyncController {
   }
 
   void dispose() {
+    try {
+      _ref.read(hostProcessProvider).stopWatchdog();
+    } catch (_) {}
     unawaited(_engine.stop());
   }
 }

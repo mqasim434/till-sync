@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers.dart';
 import '../../theme/app_theme.dart';
+import '../shared_widgets/app_logo.dart';
 
 class AdminOnTabletScreen extends ConsumerWidget {
   const AdminOnTabletScreen({super.key});
@@ -20,7 +21,7 @@ class AdminOnTabletScreen extends ConsumerWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.desktop_windows_outlined, size: 48, color: TillColors.primary),
+                  const AppLogo(size: 88),
                   const SizedBox(height: 16),
                   const Text('Admin is desktop only', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
                   const SizedBox(height: 8),

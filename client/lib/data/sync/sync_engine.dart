@@ -10,17 +10,26 @@ import '../api/api_client.dart';
 import '../local_db/local_db.dart';
 
 typedef StatusListener = void Function(SyncSnapshot snapshot);
+typedef FloorListener = void Function(FloorPlan floor);
+typedef RediscoverCallback = Future<HostEndpoint?> Function();
+typedef HostResolvedCallback = Future<void> Function(HostEndpoint endpoint);
 
 class SyncEngine {
   SyncEngine({
     required this.db,
     required this.api,
     required this.onStatus,
+    this.onFloor,
+    this.onRediscover,
+    this.onHostResolved,
   });
 
   final LocalDb db;
   final ApiClient api;
   final StatusListener onStatus;
+  final FloorListener? onFloor;
+  final RediscoverCallback? onRediscover;
+  final HostResolvedCallback? onHostResolved;
 
   WebSocketChannel? _channel;
   StreamSubscription<dynamic>? _wsSub;
@@ -28,14 +37,18 @@ class SyncEngine {
   Timer? _outboxTimer;
   Timer? _reconnectTimer;
   Timer? _healthTimer;
+  Timer? _offlineGrace;
   bool _stopped = false;
   bool _wsOpen = false;
   bool _connecting = false;
   bool _hostReachable = false;
   bool _flushing = false;
+  bool _rediscovering = false;
   int _backoffSeconds = 1;
+  int _failStreak = 0;
   String? _userId;
   String? _role;
+  String? _baseUrl;
   String? _wsUrl;
   LinkState _link = LinkState.connecting;
   final _inFlight = <String>{};
@@ -44,11 +57,8 @@ class SyncEngine {
     _stopped = false;
     _userId = userId;
     _role = role;
-    api.setBaseUrl(baseUrl);
+    _applyBaseUrl(baseUrl);
     api.setAuth(userId: userId, role: role);
-    final uri = Uri.parse(baseUrl);
-    final port = uri.hasPort ? uri.port : 3000;
-    _wsUrl = 'ws://${uri.host}:$port/ws?user_id=$userId';
     _outboxTimer?.cancel();
     _outboxTimer = Timer.periodic(const Duration(seconds: 3), (_) => unawaited(_flushOutbox()));
     _healthTimer?.cancel();
@@ -69,20 +79,83 @@ class SyncEngine {
     _heartbeat?.cancel();
     _outboxTimer?.cancel();
     _healthTimer?.cancel();
+    _offlineGrace?.cancel();
     await _wsSub?.cancel();
     await _channel?.sink.close();
   }
 
   Future<void> retryFailed() => db.retryFailed();
 
+  void _applyBaseUrl(String baseUrl) {
+    _baseUrl = baseUrl;
+    api.setBaseUrl(baseUrl);
+    final uri = Uri.parse(baseUrl);
+    final port = uri.hasPort ? uri.port : 3000;
+    _wsUrl = 'ws://${uri.host}:$port/ws?user_id=$_userId';
+  }
+
   Future<void> _pollHealth() async {
+    if (_stopped) return;
     final ok = await api.health();
-    _hostReachable = ok;
     if (ok) {
+      _hostReachable = true;
+      _failStreak = 0;
+      _offlineGrace?.cancel();
       if (_link != LinkState.online) _setLink(LinkState.online);
       if (!_wsOpen && !_stopped) unawaited(_connect());
-    } else if (!_wsOpen) {
+      return;
+    }
+
+    _hostReachable = false;
+    _failStreak++;
+    if (!_wsOpen) {
+      _scheduleOffline();
+    }
+
+    // After a couple of failures, try rediscovery (IP may have changed).
+    if (_failStreak >= 2) {
+      await _tryRediscover();
+    }
+  }
+
+  void _scheduleOffline() {
+    if (_link == LinkState.offline) return;
+    if (_link != LinkState.connecting) _setLink(LinkState.connecting);
+    _offlineGrace?.cancel();
+    _offlineGrace = Timer(const Duration(seconds: 4), () {
+      if (_stopped || _hostReachable || _wsOpen) return;
       _setLink(LinkState.offline);
+    });
+  }
+
+  Future<void> _tryRediscover() async {
+    if (_stopped || _rediscovering || onRediscover == null) return;
+    _rediscovering = true;
+    try {
+      final found = await onRediscover!();
+      if (found == null || _stopped) return;
+      final same = found.baseUrl == _baseUrl;
+      if (!same) {
+        _applyBaseUrl(found.baseUrl);
+        _backoffSeconds = 1;
+        _failStreak = 0;
+        await onHostResolved?.call(found);
+        // Force WS reconnect on the new IP.
+        try {
+          await _wsSub?.cancel();
+          await _channel?.sink.close();
+        } catch (_) {}
+        _wsOpen = false;
+        unawaited(_connect());
+        unawaited(_catchUp());
+        unawaited(_flushOutbox());
+      } else if (found.hostId != null) {
+        await onHostResolved?.call(found);
+      }
+    } catch (_) {
+      // keep retrying via timers
+    } finally {
+      _rediscovering = false;
     }
   }
 
@@ -98,7 +171,9 @@ class SyncEngine {
       await channel.ready.timeout(const Duration(seconds: 5));
       _wsOpen = true;
       _hostReachable = true;
+      _failStreak = 0;
       _backoffSeconds = 1;
+      _offlineGrace?.cancel();
       _setLink(LinkState.online);
       _heartbeat?.cancel();
       _heartbeat = Timer.periodic(const Duration(seconds: 10), (_) {
@@ -123,12 +198,18 @@ class SyncEngine {
   void _onDisconnected() {
     _wsOpen = false;
     _heartbeat?.cancel();
-    if (!_hostReachable) {
-      _setLink(LinkState.offline);
-    }
     if (_stopped) return;
+    _scheduleOffline();
+    _failStreak++;
     _reconnectTimer?.cancel();
-    _reconnectTimer = Timer(Duration(seconds: _backoffSeconds), () => unawaited(_connect()));
+    _reconnectTimer = Timer(Duration(seconds: _backoffSeconds), () async {
+      if (_stopped) return;
+      // Every other reconnect attempt, rediscover in case the IP changed.
+      if (_failStreak >= 2) {
+        await _tryRediscover();
+      }
+      await _connect();
+    });
     _backoffSeconds = min(_backoffSeconds * 2, 30);
   }
 
@@ -144,6 +225,8 @@ class SyncEngine {
     switch (type) {
       case 'heartbeat.pong':
         _hostReachable = true;
+        _failStreak = 0;
+        _offlineGrace?.cancel();
         _setLink(LinkState.online);
       case 'sync.ack':
         unawaited(_handleAck(decoded));
@@ -162,6 +245,11 @@ class SyncEngine {
         unawaited(
           db.replaceCategories(list.map((e) => MenuCategory.fromJson(e as Map<String, dynamic>)).toList()),
         );
+      case 'floor.updated':
+        final floorJson = decoded['floor'];
+        if (floorJson is Map<String, dynamic>) {
+          onFloor?.call(FloorPlan.fromJson(floorJson));
+        }
       case 'stock.updated':
         final id = decoded['product_id'] as String?;
         final qty = decoded['new_qty'] as int?;
@@ -169,10 +257,20 @@ class SyncEngine {
           unawaited(db.updateStockQty(id, qty));
         }
       case 'order.created':
+      case 'order.updated':
       case 'order.cancelled':
         final orderJson = decoded['order'];
-        if (orderJson is Map<String, dynamic>) {
-          unawaited(db.upsertOrderFromHost(Order.fromJson(orderJson)));
+        if (orderJson is Map) {
+          try {
+            unawaited(
+              db.upsertOrderFromHost(
+                Order.fromJson(Map<String, dynamic>.from(orderJson)),
+              ),
+            );
+          } catch (e) {
+            // ignore: avoid_print
+            print('[TillSync] ws order upsert failed: $e');
+          }
         }
       case 'users.updated':
         final list = decoded['users'] as List<dynamic>? ?? [];
@@ -210,18 +308,51 @@ class SyncEngine {
         await db.replaceCategories(cats);
       } catch (_) {}
       try {
+        final floor = await api.fetchFloor();
+        onFloor?.call(floor);
+      } catch (_) {}
+      try {
         final staff = await api.fetchLoginCache();
         await db.replaceUsers(staff);
       } catch (_) {}
       final today = DateTime.now();
       final from = DateTime(today.year, today.month, today.day).subtract(const Duration(days: 14));
+      String ymd(DateTime d) =>
+          '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
       final orders = await api.fetchOrders(
-        from: _ymd(from),
-        to: _ymd(today),
+        from: ymd(from),
+        to: ymd(today),
       );
+      final hostIds = <String>{};
       for (final order in orders) {
-        await db.upsertOrderFromHost(order);
+        hostIds.add(order.id);
+        try {
+          await db.upsertOrderFromHost(order);
+        } catch (e) {
+          // ignore: avoid_print
+          print('[TillSync] upsertOrderFromHost failed for ${order.id}: $e');
+        }
       }
+
+      try {
+        final unsynced = await db.unsyncedOutbox();
+        final keepIds = <String>{};
+        for (final row in unsynced) {
+          if (row.entityType != 'order') continue;
+          try {
+            final decoded = jsonDecode(row.payload);
+            if (decoded is Map && decoded['id'] is String) {
+              keepIds.add(decoded['id'] as String);
+            }
+          } catch (_) {}
+        }
+        await db.purgeGhostOrdersForDay(
+          dayYmd: ymd(today),
+          hostOrderIds: hostIds,
+          keepIds: keepIds,
+        );
+      } catch (_) {}
+
       _hostReachable = true;
       _setLink(LinkState.online);
     } catch (_) {
@@ -230,9 +361,6 @@ class SyncEngine {
       }
     }
   }
-
-  String _ymd(DateTime d) =>
-      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
   Future<void> _flushOutbox() async {
     if (_flushing) return;
@@ -253,10 +381,22 @@ class SyncEngine {
           await _flushViaRest(row.entityType, Map<String, dynamic>.from(decoded));
           await db.markOutboxSynced(row.id);
           _inFlight.remove(row.id);
-        } catch (_) {
+        } catch (e) {
           _inFlight.remove(row.id);
+          final permanent = e is ApiException
+              ? e.isPermanent
+              : '$e'.toLowerCase().contains('already occupied');
           final nextRetry = row.retryCount + 1;
-          await db.markOutboxAttempt(row.id, failedPermanently: nextRetry >= 10);
+          final failNow = permanent || nextRetry >= 10;
+          await db.markOutboxAttempt(row.id, failedPermanently: failNow);
+          if (failNow && row.entityType == 'order') {
+            try {
+              final decoded = jsonDecode(row.payload);
+              if (decoded is Map && decoded['id'] is String) {
+                await db.restockOrder(decoded['id'] as String);
+              }
+            } catch (_) {}
+          }
         }
       }
       await _emitCounts();
@@ -280,23 +420,29 @@ class SyncEngine {
 
   void _send(Map<String, dynamic> message) {
     if (!_wsOpen) return;
-    _channel?.sink.add(jsonEncode(message));
+    try {
+      _channel?.sink.add(jsonEncode(message));
+    } catch (_) {}
   }
 
-  void _setLink(LinkState link) {
-    _link = link;
+  void _setLink(LinkState next) {
+    _link = next;
     unawaited(_emitCounts());
   }
 
   Future<void> _emitCounts() async {
-    final pending = await db.pendingOutbox();
-    final failed = pending.where((r) => r.status == 'failed').length;
-    onStatus(
-      SyncSnapshot(
-        link: _link,
-        pendingCount: pending.length,
-        failedCount: failed,
-      ),
-    );
+    try {
+      final pending = await db.pendingOutbox();
+      final failed = pending.where((r) => r.status == 'failed').length;
+      onStatus(
+        SyncSnapshot(
+          link: _link,
+          pendingCount: pending.length,
+          failedCount: failed,
+        ),
+      );
+    } catch (_) {
+      onStatus(SyncSnapshot(link: _link, pendingCount: 0, failedCount: 0));
+    }
   }
 }

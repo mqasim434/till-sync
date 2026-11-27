@@ -43,6 +43,7 @@ class Orders extends Table {
   TextColumn get id => text()();
   TextColumn get placedByUserId => text().named('placed_by_user_id')();
   TextColumn get tableNumber => text().named('table_number').nullable()();
+  TextColumn get tableId => text().named('table_id').nullable()();
   TextColumn get status => text()();
   IntColumn get totalCents => integer().named('total_cents')();
   IntColumn get serviceChargeCents => integer().named('service_charge_cents').withDefault(const Constant(0))();
@@ -51,7 +52,12 @@ class Orders extends Table {
   TextColumn get cancelledAt => text().named('cancelled_at').nullable()();
   TextColumn get cancelledByUserId => text().named('cancelled_by_user_id').nullable()();
   TextColumn get syncedAt => text().named('synced_at').nullable()();
+  TextColumn get printedAt => text().named('printed_at').nullable()();
   TextColumn get source => text().withDefault(const Constant('tablet'))();
+  TextColumn get orderType => text().named('order_type').withDefault(const Constant('dine_in'))();
+  TextColumn get paymentStatus =>
+      text().named('payment_status').withDefault(const Constant('unpaid'))();
+  TextColumn get paidAt => text().named('paid_at').nullable()();
   IntColumn get displayNo => integer().named('display_no').nullable()();
 
   @override
@@ -108,25 +114,46 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
 
   @override
-  int get schemaVersion => 9;
+  int get schemaVersion => 13;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
         onCreate: (m) => m.createAll(),
         onUpgrade: (m, from, to) async {
-          // Child tables first so leftover v1 rows cannot block DROP TABLE.
-          for (final name in [
-            'order_items',
-            'stock_movements',
-            'outbox',
-            'orders',
-            'products',
-            'users',
-            'categories',
-          ]) {
-            await customStatement('DROP TABLE IF EXISTS "$name"');
+          // Additive only — never wipe local orders/outbox on upgrade.
+          Future<void> tryAlter(String sql) async {
+            try {
+              await customStatement(sql);
+            } catch (_) {
+              // Column already exists or table missing (createAll below).
+            }
           }
-          await m.createAll();
+
+          final tables = await customSelect(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='orders'",
+          ).get();
+          if (tables.isEmpty) {
+            await m.createAll();
+            return;
+          }
+
+          if (from < 13) {
+            await tryAlter('ALTER TABLE orders ADD COLUMN table_id TEXT');
+            await tryAlter(
+              "ALTER TABLE orders ADD COLUMN payment_status TEXT NOT NULL DEFAULT 'unpaid'",
+            );
+            await tryAlter('ALTER TABLE orders ADD COLUMN paid_at TEXT');
+            await tryAlter('ALTER TABLE orders ADD COLUMN display_no INTEGER');
+            await tryAlter(
+              "ALTER TABLE orders ADD COLUMN order_type TEXT NOT NULL DEFAULT 'dine_in'",
+            );
+            await tryAlter(
+              'ALTER TABLE orders ADD COLUMN service_charge_cents INTEGER NOT NULL DEFAULT 0',
+            );
+            await tryAlter(
+              "ALTER TABLE orders ADD COLUMN source TEXT NOT NULL DEFAULT 'tablet'",
+            );
+          }
         },
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON');
