@@ -42,7 +42,7 @@ class _AdminShellState extends ConsumerState<AdminShell> {
         hint = 'Search products…';
         body = ProductsScreen(query: _search);
       case AdminSection.orders:
-        hint = 'Search orders…';
+        hint = 'Search order no, table or customer…';
         body = OrdersScreen(query: _search);
       case AdminSection.sales:
         body = const SalesScreen();
