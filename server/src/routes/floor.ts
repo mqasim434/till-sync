@@ -4,25 +4,26 @@ import { diningTables, getFloorPlan, halls } from '../db/db';
 import { HttpError } from '../middleware/errorHandler';
 import { requireAdmin, requireAuth } from '../middleware/auth';
 import { broadcast } from '../ws/broadcast';
+import { Limits } from '../validation/limits';
 
 function emitFloor(): void {
   broadcast({ type: 'floor.updated', floor: getFloorPlan() });
 }
 
-const hallBody = z.object({
-  name: z.string().trim().min(1).max(60),
+export const hallBody = z.object({
+  name: z.string().trim().min(1).max(Limits.hallName),
   active: z.boolean().optional(),
 });
 
-const tableBody = z.object({
+export const tableBody = z.object({
   hall_id: z.string().min(1),
-  name: z.string().trim().min(1).max(40),
+  name: z.string().trim().min(1).max(Limits.diningTableName),
   active: z.boolean().optional(),
 });
 
-const tablePatchBody = z.object({
+export const tablePatchBody = z.object({
   hall_id: z.string().min(1).optional(),
-  name: z.string().trim().min(1).max(40).optional(),
+  name: z.string().trim().min(1).max(Limits.diningTableName).optional(),
   active: z.boolean().optional(),
 });
 

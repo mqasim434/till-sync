@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import '../../data/api/api_client.dart';
 import '../../data/biometrics/fingerprint_scanner.dart';
 import '../../domain/models/models.dart';
+import '../../domain/validation_limits.dart';
 import '../../providers.dart';
 import '../../ui/theme/app_colors.dart';
 import '../../ui/widgets/page_header.dart';
@@ -185,23 +186,42 @@ class _StaffManagementScreenState extends ConsumerState<StaffManagementScreen>
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      TextField(controller: name, decoration: const InputDecoration(labelText: 'Full name')),
+                      TextField(
+                        controller: name,
+                        maxLength: ValidationLimits.staffName,
+                        decoration: const InputDecoration(
+                          labelText: 'Full name',
+                          counterText: '',
+                        ),
+                      ),
                       const SizedBox(height: 10),
                       TextField(
                         controller: phone,
-                        decoration: const InputDecoration(labelText: 'Phone'),
+                        maxLength: ValidationLimits.staffPhone,
+                        decoration: const InputDecoration(
+                          labelText: 'Phone',
+                          counterText: '',
+                        ),
                         keyboardType: TextInputType.phone,
                       ),
                       const SizedBox(height: 10),
                       TextField(
                         controller: email,
-                        decoration: const InputDecoration(labelText: 'Email (optional)'),
+                        maxLength: ValidationLimits.staffEmail,
+                        decoration: const InputDecoration(
+                          labelText: 'Email (optional)',
+                          counterText: '',
+                        ),
                         keyboardType: TextInputType.emailAddress,
                       ),
                       const SizedBox(height: 10),
                       TextField(
                         controller: title,
-                        decoration: const InputDecoration(labelText: 'Job title'),
+                        maxLength: ValidationLimits.staffJobTitle,
+                        decoration: const InputDecoration(
+                          labelText: 'Job title',
+                          counterText: '',
+                        ),
                       ),
                       const SizedBox(height: 10),
                       ListTile(
@@ -221,7 +241,11 @@ class _StaffManagementScreenState extends ConsumerState<StaffManagementScreen>
                       ),
                       TextField(
                         controller: notes,
-                        decoration: const InputDecoration(labelText: 'Notes'),
+                        maxLength: ValidationLimits.staffNotes,
+                        decoration: const InputDecoration(
+                          labelText: 'Notes',
+                          counterText: '',
+                        ),
                         maxLines: 2,
                       ),
                       SwitchListTile(

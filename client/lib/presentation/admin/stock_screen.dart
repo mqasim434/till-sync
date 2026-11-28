@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../data/api/api_client.dart';
 import '../../domain/models/models.dart';
+import '../../domain/validation_limits.dart';
 import '../../providers.dart';
 import '../../ui/theme/app_colors.dart';
 import '../../ui/widgets/page_header.dart';
@@ -52,7 +53,11 @@ class _StockScreenState extends ConsumerState<StockScreen> {
                   children: [
                     TextField(
                       controller: name,
-                      decoration: const InputDecoration(labelText: 'Name'),
+                      maxLength: ValidationLimits.ingredientName,
+                      decoration: const InputDecoration(
+                        labelText: 'Name',
+                        counterText: '',
+                      ),
                       textCapitalization: TextCapitalization.words,
                     ),
                     const SizedBox(height: 12),
@@ -163,7 +168,11 @@ class _StockScreenState extends ConsumerState<StockScreen> {
               const SizedBox(height: 12),
               TextField(
                 controller: note,
-                decoration: const InputDecoration(labelText: 'Note (optional)'),
+                maxLength: ValidationLimits.inventoryNote,
+                decoration: const InputDecoration(
+                  labelText: 'Note (optional)',
+                  counterText: '',
+                ),
               ),
             ],
           ),

@@ -4,9 +4,10 @@ import { categories } from '../db/db';
 import { HttpError } from '../middleware/errorHandler';
 import { requireAdmin, requireAuth } from '../middleware/auth';
 import { broadcast } from '../ws/broadcast';
+import { Limits } from '../validation/limits';
 
-const nameBody = z.object({
-  name: z.string().trim().min(1).max(40),
+export const categoryNameBody = z.object({
+  name: z.string().trim().min(1).max(Limits.categoryName),
 });
 
 function emitUpdated(): void {
@@ -21,7 +22,7 @@ export const categoryRoutes: FastifyPluginAsync = async (app) => {
 
   app.post('/api/categories', async (request, reply) => {
     requireAdmin(request);
-    const body = nameBody.parse(request.body);
+    const body = categoryNameBody.parse(request.body);
     if (categories.getByName(body.name)) {
       throw new HttpError(409, 'A category with that name already exists');
     }
@@ -33,7 +34,7 @@ export const categoryRoutes: FastifyPluginAsync = async (app) => {
   app.patch('/api/categories/:id', async (request, reply) => {
     requireAdmin(request);
     const { id } = request.params as { id: string };
-    const body = nameBody.parse(request.body);
+    const body = categoryNameBody.parse(request.body);
     const clash = categories.getByName(body.name);
     if (clash && clash.id !== id) {
       throw new HttpError(409, 'A category with that name already exists');

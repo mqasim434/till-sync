@@ -10,27 +10,37 @@ import {
   submitOrder,
   updateOrder,
 } from '../services/orderService';
+import { Limits } from '../validation/limits';
 
 const itemSchema = z.object({
   id: z.string().min(1),
   product_id: z.string().min(1),
   qty: z.number().int().positive(),
   unit_price_cents: z.number().int().nonnegative(),
-  variant_name: z.string().max(80).nullable().optional(),
-  product_name: z.string().max(120).nullable().optional(),
+  variant_name: z.string().max(Limits.variantName).nullable().optional(),
+  product_name: z.string().max(Limits.productName).nullable().optional(),
   order_id: z.string().min(1).optional(),
 });
 
-const submitBody = z.object({
+export const orderSubmitBody = z.object({
   id: z.string().min(1),
   placed_by_user_id: z.string().min(1),
-  table_number: z.string().max(40).nullable().optional(),
+  table_number: z.string().max(Limits.tableNumber).nullable().optional(),
   table_id: z.string().min(1).nullable().optional(),
-  note: z.string().max(400).nullable().optional(),
+  note: z.string().max(Limits.orderNote).nullable().optional(),
   total_cents: z.number().int().nonnegative(),
   service_charge_cents: z.number().int().nonnegative().optional(),
   created_at: z.string().optional(),
   source: z.enum(['tablet', 'online']).optional(),
+  order_type: z.enum(['dine_in', 'takeaway', 'delivery']).optional(),
+  items: z.array(itemSchema).min(1),
+});
+
+export const orderUpdateBody = z.object({
+  table_number: z.string().max(Limits.tableNumber).nullable().optional(),
+  table_id: z.string().min(1).nullable().optional(),
+  note: z.string().max(Limits.orderNote).nullable().optional(),
+  total_cents: z.number().int().nonnegative(),
   order_type: z.enum(['dine_in', 'takeaway', 'delivery']).optional(),
   items: z.array(itemSchema).min(1),
 });
@@ -44,7 +54,7 @@ function localDate(d = new Date()): string {
 
 export const orderRoutes: FastifyPluginAsync = async (app) => {
   app.post('/api/sync/orders', async (request, reply) => {
-    const body = submitBody.parse(request.body);
+    const body = orderSubmitBody.parse(request.body);
     const result = submitOrder(body);
     return reply.send({ status: result.status, order: result.order });
   });
@@ -82,16 +92,7 @@ export const orderRoutes: FastifyPluginAsync = async (app) => {
   app.put('/api/orders/:id', async (request, reply) => {
     requireAdmin(request);
     const { id } = request.params as { id: string };
-    const body = z
-      .object({
-        table_number: z.string().max(40).nullable().optional(),
-        table_id: z.string().min(1).nullable().optional(),
-        note: z.string().max(400).nullable().optional(),
-        total_cents: z.number().int().nonnegative(),
-        order_type: z.enum(['dine_in', 'takeaway', 'delivery']).optional(),
-        items: z.array(itemSchema).min(1),
-      })
-      .parse(request.body);
+    const body = orderUpdateBody.parse(request.body);
     try {
       const order = updateOrder(id, body);
       return reply.send({ order });

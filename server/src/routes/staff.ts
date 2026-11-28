@@ -3,14 +3,15 @@ import { z } from 'zod';
 import { attendance, employees, salarySlips } from '../db/db';
 import { requireAdmin, requireAuth } from '../middleware/auth';
 import { HttpError } from '../middleware/errorHandler';
+import { Limits } from '../validation/limits';
 
-const employeeBody = z.object({
-  name: z.string().min(1),
-  phone: z.string().optional().nullable(),
-  email: z.string().optional().nullable(),
-  job_title: z.string().optional().nullable(),
+export const employeeBody = z.object({
+  name: z.string().min(1).max(Limits.staffName),
+  phone: z.string().max(Limits.staffPhone).optional().nullable(),
+  email: z.string().max(Limits.staffEmail).optional().nullable(),
+  job_title: z.string().max(Limits.staffJobTitle).optional().nullable(),
   joining_date: z.string().min(8),
-  notes: z.string().optional().nullable(),
+  notes: z.string().max(Limits.staffNotes).optional().nullable(),
   active: z.boolean().optional(),
 });
 

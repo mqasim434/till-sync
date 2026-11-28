@@ -5,26 +5,27 @@ import { HttpError } from '../middleware/errorHandler';
 import { requireAdmin, requireAuth } from '../middleware/auth';
 import { receiveIngredientStock, setIngredientStock } from '../services/inventoryService';
 import { broadcast } from '../ws/broadcast';
+import { Limits } from '../validation/limits';
 
 const unitEnum = z.enum(['g', 'ml', 'pcs']);
 
-const ingredientBody = z.object({
+export const ingredientBody = z.object({
   id: z.string().trim().min(1).optional(),
-  name: z.string().trim().min(1).max(80),
+  name: z.string().trim().min(1).max(Limits.ingredientName),
   unit: unitEnum,
   stock_qty: z.number().finite().optional(),
   low_stock_qty: z.number().finite().min(0).optional(),
   active: z.boolean().optional(),
 });
 
-const adjustBody = z.object({
+export const inventoryAdjustBody = z.object({
   delta: z.number().finite(),
-  note: z.string().trim().max(200).optional().nullable(),
+  note: z.string().trim().max(Limits.inventoryNote).optional().nullable(),
 });
 
-const setQtyBody = z.object({
+export const inventorySetQtyBody = z.object({
   stock_qty: z.number().finite().min(0),
-  note: z.string().trim().max(200).optional().nullable(),
+  note: z.string().trim().max(Limits.inventoryNote).optional().nullable(),
 });
 
 const recipeLineBody = z.object({
@@ -79,7 +80,7 @@ export const inventoryRoutes: FastifyPluginAsync = async (app) => {
   app.post('/api/ingredients/:id/receive', async (request, reply) => {
     requireAdmin(request);
     const { id } = request.params as { id: string };
-    const body = adjustBody.parse(request.body);
+    const body = inventoryAdjustBody.parse(request.body);
     try {
       const result = receiveIngredientStock({
         ingredientId: id,
@@ -95,7 +96,7 @@ export const inventoryRoutes: FastifyPluginAsync = async (app) => {
   app.post('/api/ingredients/:id/set-qty', async (request, reply) => {
     requireAdmin(request);
     const { id } = request.params as { id: string };
-    const body = setQtyBody.parse(request.body);
+    const body = inventorySetQtyBody.parse(request.body);
     try {
       const result = setIngredientStock({
         ingredientId: id,

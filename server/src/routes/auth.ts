@@ -4,10 +4,11 @@ import bcrypt from 'bcrypt';
 import { users } from '../db/db';
 import { HttpError } from '../middleware/errorHandler';
 import { requireAuth } from '../middleware/auth';
+import { Limits } from '../validation/limits';
 
-const loginBody = z.object({
-  name: z.string().min(1),
-  pin: z.string().min(4).max(8),
+export const loginBody = z.object({
+  name: z.string().min(1).max(Limits.userName),
+  pin: z.string().min(Limits.pinMin).max(Limits.pinMax),
 });
 
 export const authRoutes: FastifyPluginAsync = async (app) => {
