@@ -7,7 +7,9 @@ import 'package:intl/intl.dart';
 import '../../data/api/api_client.dart';
 import '../../domain/models/models.dart';
 import '../../providers.dart';
-import '../../theme/app_theme.dart';
+import '../../ui/theme/app_colors.dart';
+import '../../ui/widgets/money_text.dart';
+import '../../ui/widgets/segmented_tabs.dart';
 
 class AnalyticsScreen extends ConsumerStatefulWidget {
   const AnalyticsScreen({super.key});
@@ -72,226 +74,456 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
     }
   }
 
+  DayRevenue? _bestDay(AnalyticsSummary data) {
+    if (data.revenueByDay.isEmpty) return null;
+    return data.revenueByDay.reduce(
+      (a, b) => a.revenueCents >= b.revenueCents ? a : b,
+    );
+  }
+
+  String _bestDayLabel(DayRevenue? day) {
+    if (day == null) return '—';
+    final parsed = DateTime.tryParse(day.day);
+    if (parsed == null) return day.day;
+    return DateFormat('EEE d MMM').format(parsed);
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(24),
+    final currency = ref.watch(currencyProvider);
+    final data = _data;
+    final best = data == null ? null : _bestDay(data);
+    final avgTicket = data == null || data.orderCount == 0
+        ? 0
+        : (data.totalRevenueCents / data.orderCount).round();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+          child: Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Analytics',
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 24,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.text,
+                  ),
+                ),
+              ),
+              SegmentedTabs<int>(
+                values: const [7, 30, 365],
+                labels: const ['7 days', '30 days', '365 days'],
+                selected: _rangeDays,
+                onChanged: (v) {
+                  setState(() => _rangeDays = v);
+                  _load();
+                },
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        if (_loading)
+          const Expanded(child: Center(child: CircularProgressIndicator()))
+        else if (_error != null)
+          Expanded(
+            child: Center(
+              child: Text(
+                _error!,
+                style: const TextStyle(fontFamily: 'Inter', color: AppColors.textSubtle),
+              ),
+            ),
+          )
+        else if (data != null) ...[
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final cards = [
+                  _StatCard(label: 'Revenue', child: MoneyText(data.totalRevenueCents, currency: currency, fontSize: 24, fontWeight: FontWeight.w700)),
+                  _StatCard(
+                    label: 'Paid orders',
+                    child: Text(
+                      '${data.orderCount}',
+                      style: const TextStyle(
+                        fontFamily: 'Inter',
+                        fontSize: 24,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                  _StatCard(label: 'Average ticket', child: MoneyText(avgTicket, currency: currency, fontSize: 24, fontWeight: FontWeight.w700)),
+                  _StatCard(
+                    label: 'Best day',
+                    child: Text(
+                      _bestDayLabel(best),
+                      style: const TextStyle(fontFamily: 'Inter', fontSize: 24, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ];
+                if (constraints.maxWidth >= 900) {
+                  return Row(
+                    children: [
+                      for (var i = 0; i < cards.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 16),
+                        Expanded(child: cards[i]),
+                      ],
+                    ],
+                  );
+                }
+                return Wrap(
+                  spacing: 16,
+                  runSpacing: 16,
+                  children: [
+                    for (final c in cards)
+                      SizedBox(width: (constraints.maxWidth - 16) / 2, child: c),
+                  ],
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 16),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final chart = _RevenueChart(data: data, currency: currency, best: best);
+                  final top = _TopProductsCard(data: data, currency: currency);
+                  if (constraints.maxWidth < 900) {
+                    return ListView(
+                      children: [
+                        SizedBox(height: 360, child: chart),
+                        const SizedBox(height: 16),
+                        SizedBox(height: 360, child: top),
+                      ],
+                    );
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(flex: 3, child: chart),
+                      const SizedBox(width: 16),
+                      Expanded(flex: 2, child: top),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _StatCard extends StatelessWidget {
+  const _StatCard({required this.label, required this.child});
+
+  final String label;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(fontFamily: 'Inter', fontSize: 13, color: AppColors.textSubtle),
+          ),
+          const SizedBox(height: 6),
+          child,
+        ],
+      ),
+    );
+  }
+}
+
+class _RevenueChart extends StatelessWidget {
+  const _RevenueChart({
+    required this.data,
+    required this.currency,
+    required this.best,
+  });
+
+  final AnalyticsSummary data;
+  final String currency;
+  final DayRevenue? best;
+
+  @override
+  Widget build(BuildContext context) {
+    final days = data.revenueByDay;
+    final maxCents = days.isEmpty
+        ? 1
+        : days.map((d) => d.revenueCents).reduce((a, b) => a > b ? a : b).clamp(1, 1 << 62);
+    final peakLabel = best == null ? null : Money.format(best!.revenueCents, currency);
+    final weekdayAvg = () {
+      if (days.isEmpty) return 0;
+      final sum = days.fold<int>(0, (s, d) => s + d.revenueCents);
+      return (sum / days.length).round();
+    }();
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
             children: [
-              const Expanded(
-                child: Text('Performance Dashboard', style: TextStyle(fontSize: 36, fontWeight: FontWeight.w700, letterSpacing: -0.72)),
+              const Text(
+                'Revenue per day',
+                style: TextStyle(fontFamily: 'Inter', fontSize: 16, fontWeight: FontWeight.w700),
               ),
-              _seg('Last 7 Days', _rangeDays == 7, () {
-                setState(() => _rangeDays = 7);
-                _load();
-              }),
-              _seg('30 Days', _rangeDays == 30, () {
-                setState(() => _rangeDays = 30);
-                _load();
-              }),
-              _seg('This Year', _rangeDays == 365, () {
-                setState(() => _rangeDays = 365);
-                _load();
-              }),
+              const SizedBox(width: 10),
+              const Text(
+                'Paid orders',
+                style: TextStyle(fontFamily: 'Inter', fontSize: 13, color: AppColors.textSubtle),
+              ),
             ],
           ),
-          const SizedBox(height: 24),
-          if (_loading)
-            const Expanded(child: Center(child: CircularProgressIndicator()))
-          else if (_error != null)
-            Expanded(child: Center(child: Text(_error!, style: const TextStyle(color: TillColors.muted))))
-          else
-            Expanded(child: _dashboard(_data!)),
+          const SizedBox(height: 16),
+          Expanded(
+            child: days.isEmpty
+                ? const Center(
+                    child: Text(
+                      'No revenue in this range',
+                      style: TextStyle(fontFamily: 'Inter', color: AppColors.textSubtle),
+                    ),
+                  )
+                : BarChart(
+                    BarChartData(
+                      alignment: BarChartAlignment.spaceAround,
+                      maxY: maxCents / 100 * 1.05,
+                      gridData: FlGridData(
+                        show: true,
+                        drawVerticalLine: false,
+                        getDrawingHorizontalLine: (v) => FlLine(
+                          color: v == 0 ? AppColors.borderStrong : AppColors.border,
+                          strokeWidth: 1,
+                        ),
+                      ),
+                      borderData: FlBorderData(show: false),
+                      titlesData: FlTitlesData(
+                        topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                        rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                        leftTitles: AxisTitles(
+                          sideTitles: SideTitles(
+                            showTitles: true,
+                            reservedSize: 44,
+                            getTitlesWidget: (v, meta) {
+                              if (v == meta.max || v < 0) return const SizedBox.shrink();
+                              final k = v >= 1000 ? '${(v / 1000).toStringAsFixed(v % 1000 == 0 ? 0 : 1)}k' : v.toInt().toString();
+                              return Text(
+                                k,
+                                style: const TextStyle(
+                                  fontFamily: 'Inter',
+                                  fontSize: 12,
+                                  color: AppColors.textSubtle,
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                        bottomTitles: AxisTitles(
+                          sideTitles: SideTitles(
+                            showTitles: true,
+                            getTitlesWidget: (v, meta) {
+                              final i = v.round();
+                              if (i < 0 || i >= days.length) return const SizedBox.shrink();
+                              final parsed = DateTime.tryParse(days[i].day);
+                              final label = parsed == null
+                                  ? days[i].day
+                                  : DateFormat('E').format(parsed);
+                              final isBest = best != null && days[i].day == best!.day;
+                              return Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: Text(
+                                  label,
+                                  style: TextStyle(
+                                    fontFamily: 'Inter',
+                                    fontSize: 12,
+                                    fontWeight: isBest ? FontWeight.w600 : FontWeight.w400,
+                                    color: isBest ? AppColors.text : AppColors.textSubtle,
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                      barGroups: [
+                        for (var i = 0; i < days.length; i++)
+                          BarChartGroupData(
+                            x: i,
+                            barRods: [
+                              BarChartRodData(
+                                toY: days[i].revenueCents / 100,
+                                width: days.length > 14 ? 10 : 28,
+                                borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
+                                color: best != null && days[i].day == best!.day
+                                    ? AppColors.primary
+                                    : AppColors.primary.withValues(alpha: 0.35),
+                              ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ),
+          ),
+          if (peakLabel != null) ...[
+            const SizedBox(height: 12),
+            Text.rich(
+              TextSpan(
+                style: const TextStyle(fontFamily: 'Inter', fontSize: 13, color: AppColors.textMuted),
+                children: [
+                  TextSpan(text: '${_bestName(best)} peaked at '),
+                  TextSpan(
+                    text: peakLabel,
+                    style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.text),
+                  ),
+                  TextSpan(text: '. Average ${Money.format(weekdayAvg, currency)}.'),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );
   }
 
-  Widget _dashboard(AnalyticsSummary data) {
-    final currency = ref.watch(currencyProvider);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final twoCol = constraints.maxWidth >= 900;
-        final stats = Row(
-          children: [
-            Expanded(child: _statCard('TOTAL REVENUE', Money.format(data.totalRevenueCents, currency), Icons.payments_outlined, TillColors.primary)),
-            const SizedBox(width: 16),
-            Expanded(child: _statCard('TOTAL ORDERS', '${data.orderCount}', Icons.receipt_long_outlined, TillColors.muted)),
-          ],
-        );
-        final charts = twoCol
-            ? Row(
-                children: [
-                  Expanded(child: _lineCard(data)),
-                  const SizedBox(width: 16),
-                  Expanded(child: _barCard(data)),
-                ],
-              )
-            : Column(
-                children: [
-                  SizedBox(height: 280, child: _lineCard(data)),
-                  const SizedBox(height: 16),
-                  SizedBox(height: 280, child: _barCard(data)),
-                ],
-              );
-        return Column(
-          children: [
-            stats,
-            const SizedBox(height: 16),
-            Expanded(child: charts),
-          ],
-        );
-      },
-    );
+  String _bestName(DayRevenue? day) {
+    if (day == null) return 'Best day';
+    final parsed = DateTime.tryParse(day.day);
+    if (parsed == null) return 'Best day';
+    return DateFormat('EEEE').format(parsed);
   }
+}
 
-  Widget _statCard(String label, String value, IconData icon, Color iconColor) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(label, style: const TextStyle(color: TillColors.muted, fontSize: 12, letterSpacing: 0.6, fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 8),
-                  Text(value, style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w800)),
-                ],
-              ),
-            ),
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(color: iconColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
-              child: Icon(icon, color: iconColor),
-            ),
-          ],
-        ),
+class _TopProductsCard extends StatelessWidget {
+  const _TopProductsCard({required this.data, required this.currency});
+
+  final AnalyticsSummary data;
+  final String currency;
+
+  @override
+  Widget build(BuildContext context) {
+    final products = data.topProducts.take(5).toList();
+    final maxRevenue = products.isEmpty
+        ? 1
+        : products.map((p) => p.revenueCents).reduce((a, b) => a > b ? a : b).clamp(1, 1 << 62);
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
       ),
-    );
-  }
-
-  Widget _lineCard(AnalyticsSummary data) {
-    final spots = <FlSpot>[];
-    for (var i = 0; i < data.revenueByDay.length; i++) {
-      spots.add(FlSpot(i.toDouble(), data.revenueByDay[i].revenueCents / 100));
-    }
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Revenue by Day', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-            const SizedBox(height: 16),
-            Expanded(
-              child: spots.isEmpty
-                  ? const Center(child: Text('No revenue in this range', style: TextStyle(color: TillColors.muted)))
-                  : LineChart(
-                      LineChartData(
-                        gridData: const FlGridData(show: true, drawVerticalLine: false),
-                        borderData: FlBorderData(show: false),
-                        titlesData: FlTitlesData(
-                          topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                          rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                          leftTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                          bottomTitles: AxisTitles(
-                            sideTitles: SideTitles(
-                              showTitles: true,
-                              getTitlesWidget: (v, meta) {
-                                final i = v.round();
-                                if (i < 0 || i >= data.revenueByDay.length) return const SizedBox.shrink();
-                                final day = data.revenueByDay[i].day;
-                                return Text(day.substring(5), style: const TextStyle(fontSize: 10, color: TillColors.muted));
-                              },
-                            ),
-                          ),
-                        ),
-                        lineBarsData: [
-                          LineChartBarData(
-                            spots: spots,
-                            color: TillColors.primarySoft,
-                            barWidth: 3,
-                            isCurved: true,
-                            dotData: const FlDotData(show: true),
-                          ),
-                        ],
-                      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Top selling products',
+            style: TextStyle(fontFamily: 'Inter', fontSize: 16, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 14),
+          Expanded(
+            child: products.isEmpty
+                ? const Center(
+                    child: Text(
+                      'No sales yet',
+                      style: TextStyle(fontFamily: 'Inter', color: AppColors.textSubtle),
                     ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _barCard(AnalyticsSummary data) {
-    final maxQty = data.topProducts.isEmpty ? 1 : data.topProducts.first.qtySold.toDouble();
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Top Selling Products', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-            const SizedBox(height: 16),
-            Expanded(
-              child: data.topProducts.isEmpty
-                  ? const Center(child: Text('No sales yet', style: TextStyle(color: TillColors.muted)))
-                  : ListView.separated(
-                      itemCount: data.topProducts.length.clamp(0, 5),
-                      separatorBuilder: (_, __) => const SizedBox(height: 12),
-                      itemBuilder: (context, i) {
-                        final p = data.topProducts[i];
-                        final t = (p.qtySold / maxQty).clamp(0.15, 1.0);
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(p.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                            const SizedBox(height: 6),
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(6),
-                              child: LinearProgressIndicator(
-                                value: t,
-                                minHeight: 10,
-                                color: Color.lerp(const Color(0xFFBFDBFE), TillColors.primary, 1 - (i / 5)) ?? TillColors.primary,
-                                backgroundColor: const Color(0xFFE6E8EA),
+                  )
+                : ListView.separated(
+                    itemCount: products.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 14),
+                    itemBuilder: (context, i) {
+                      final p = products[i];
+                      final share = (p.revenueCents / maxRevenue).clamp(0.05, 1.0);
+                      return Row(
+                        children: [
+                          SizedBox(
+                            width: 20,
+                            child: Text(
+                              '${i + 1}',
+                              style: const TextStyle(
+                                fontFamily: 'Inter',
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.textSubtle,
                               ),
                             ),
-                          ],
-                        );
-                      },
-                    ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _seg(String label, bool selected, VoidCallback onTap) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 8),
-      child: Material(
-        color: selected ? Colors.white : Colors.transparent,
-        elevation: selected ? 1 : 0,
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: const Color(0x80C6C6CD)),
-            ),
-            child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  p.name,
+                                  style: const TextStyle(
+                                    fontFamily: 'Inter',
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                const SizedBox(height: 6),
+                                FractionallySizedBox(
+                                  alignment: Alignment.centerLeft,
+                                  widthFactor: share,
+                                  child: Container(
+                                    height: 6,
+                                    decoration: BoxDecoration(
+                                      color: AppColors.primary,
+                                      borderRadius: BorderRadius.circular(3),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          SizedBox(
+                            width: 96,
+                            child: Align(
+                              alignment: Alignment.centerRight,
+                              child: MoneyText(
+                                p.revenueCents,
+                                currency: currency,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w400,
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
           ),
-        ),
+        ],
       ),
     );
   }

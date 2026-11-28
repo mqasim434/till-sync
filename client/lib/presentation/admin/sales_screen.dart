@@ -6,7 +6,10 @@ import 'package:intl/intl.dart';
 import '../../data/api/api_client.dart';
 import '../../domain/models/models.dart';
 import '../../providers.dart';
-import '../../theme/app_theme.dart';
+import '../../ui/theme/app_colors.dart';
+import '../../ui/widgets/money_text.dart';
+import '../../ui/widgets/page_header.dart';
+import '../../ui/widgets/segmented_tabs.dart';
 
 enum _SalesFilter { today, week, month, custom }
 
@@ -22,11 +25,13 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
   late DateTime _day;
   DateTimeRange? _customRange;
   List<Order> _orders = const [];
+  int _openCount = 0;
+  int _unpaidCount = 0;
   bool _loading = true;
   String? _error;
 
   static final _ymd = DateFormat('yyyy-MM-dd');
-  static final _dayLabel = DateFormat('EEE, d MMM yyyy');
+  static final _dayLabel = DateFormat('EEE d MMM');
   static final _rangeLabel = DateFormat('d MMM yyyy');
   static final _timeLabel = DateFormat('h:mm a');
 
@@ -64,26 +69,19 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     }
   }
 
-  String get _periodTitle {
+  String get _periodFootnote {
     final range = _activeRange;
     switch (_filter) {
       case _SalesFilter.today:
-        if (range.start == _today) return 'Today · ${_dayLabel.format(range.start)}';
         return _dayLabel.format(range.start);
       case _SalesFilter.week:
-        return 'Week · ${_rangeLabel.format(range.start)} – ${_rangeLabel.format(range.end)}';
+        return '${_rangeLabel.format(range.start)} – ${_rangeLabel.format(range.end)}';
       case _SalesFilter.month:
         return DateFormat('MMMM yyyy').format(range.start);
       case _SalesFilter.custom:
         if (range.start == range.end) return _dayLabel.format(range.start);
         return '${_rangeLabel.format(range.start)} – ${_rangeLabel.format(range.end)}';
     }
-  }
-
-  bool get _canGoNext {
-    if (_filter == _SalesFilter.custom) return false;
-    final range = _activeRange;
-    return range.end.isBefore(_today);
   }
 
   Future<void> _load() async {
@@ -111,12 +109,19 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
         from: _ymd.format(range.start),
         to: _ymd.format(range.end),
       );
-      // Sales = paid only. Cancelled / unpaid never count.
+      final open = orders.where((o) => !o.isCancelled && !o.isPaid && !o.isBillPrinted).length;
+      final unpaid = orders.where((o) => !o.isCancelled && !o.isPaid && o.isBillPrinted).length;
       final sales = orders.where((o) => o.isPaid && !o.isCancelled).toList()
-        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        ..sort((a, b) {
+          final ap = a.paidAt ?? a.createdAt;
+          final bp = b.paidAt ?? b.createdAt;
+          return bp.compareTo(ap);
+        });
       if (!mounted) return;
       setState(() {
         _orders = sales;
+        _openCount = open;
+        _unpaidCount = unpaid;
         _loading = false;
       });
     } catch (e) {
@@ -172,261 +177,423 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     await _load();
   }
 
-  void _shift(int direction) {
-    if (_filter == _SalesFilter.custom) return;
-    setState(() {
-      switch (_filter) {
-        case _SalesFilter.today:
-          _day = _day.add(Duration(days: direction));
-        case _SalesFilter.week:
-          _day = _day.add(Duration(days: 7 * direction));
-        case _SalesFilter.month:
-          _day = DateTime(_day.year, _day.month + direction, 1);
-        case _SalesFilter.custom:
-          break;
-      }
-      final today = _today;
-      if (_day.isAfter(today)) _day = today;
-    });
-    _load();
-  }
-
   int get _saleTotalCents {
     var sum = 0;
     for (final o in _orders) {
-      if (o.isCancelled) continue;
       sum += o.totalCents;
     }
     return sum;
   }
 
-  int get _orderCount => _orders.where((o) => !o.isCancelled).length;
+  int get _chargesCents {
+    var sum = 0;
+    for (final o in _orders) {
+      sum += o.serviceChargeCents;
+    }
+    return sum;
+  }
+
+  int get _itemsCents => _saleTotalCents - _chargesCents;
+
+  int get _orderCount => _orders.length;
+
+  int get _avgTicket => _orderCount == 0 ? 0 : (_saleTotalCents / _orderCount).round();
+
+  String _typeLabel(Order order) {
+    if (order.orderType == OrderType.dineIn && order.tableNumber?.isNotEmpty == true) {
+      return '${order.orderType.label} · ${order.tableNumber}';
+    }
+    return order.orderType.label;
+  }
 
   @override
   Widget build(BuildContext context) {
     final currency = ref.watch(currencyProvider);
 
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Sales',
-                  style: TextStyle(fontSize: 36, fontWeight: FontWeight.w700, letterSpacing: -0.72),
-                ),
-              ),
-              _seg('Today', _filter == _SalesFilter.today, () => _setFilter(_SalesFilter.today)),
-              _seg('This week', _filter == _SalesFilter.week, () => _setFilter(_SalesFilter.week)),
-              _seg('This month', _filter == _SalesFilter.month, () => _setFilter(_SalesFilter.month)),
-              _seg(
-                'Custom',
-                _filter == _SalesFilter.custom,
-                () => _setFilter(_SalesFilter.custom),
-                icon: Icons.date_range_outlined,
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-              child: Row(
-                children: [
-                  if (_filter != _SalesFilter.custom)
-                    IconButton(
-                      tooltip: 'Previous',
-                      onPressed: () => _shift(-1),
-                      icon: const Icon(Icons.chevron_left),
-                    ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _periodTitle,
-                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          _loading
-                              ? 'Loading…'
-                              : '$_orderCount order${_orderCount == 1 ? '' : 's'} · cancelled excluded',
-                          style: const TextStyle(color: TillColors.muted, fontSize: 13),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (_filter != _SalesFilter.custom)
-                    IconButton(
-                      tooltip: 'Next',
-                      onPressed: _canGoNext ? () => _shift(1) : null,
-                      icon: const Icon(Icons.chevron_right),
-                    ),
-                  if (_filter == _SalesFilter.custom)
-                    TextButton.icon(
-                      onPressed: _pickCustomRange,
-                      icon: const Icon(Icons.edit_calendar_outlined, size: 18),
-                      label: const Text('Change range'),
-                    ),
-                  const SizedBox(width: 12),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-                    decoration: BoxDecoration(
-                      color: TillColors.primarySoft.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: TillColors.primary.withValues(alpha: 0.25)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        const Text(
-                          'TOTAL SALE',
-                          style: TextStyle(
-                            color: TillColors.muted,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.8,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          Money.format(_saleTotalCents, currency),
-                          style: const TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800,
-                            color: TillColors.primary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        PageHeader(
+          title: 'Sales',
+          subtitle: 'Paid orders only. Loaded from the counter host.',
+          actions: [
+            SegmentedTabs<_SalesFilter>(
+              values: const [
+                _SalesFilter.today,
+                _SalesFilter.week,
+                _SalesFilter.month,
+                _SalesFilter.custom,
+              ],
+              labels: const ['Today', 'This week', 'This month', 'Custom range'],
+              selected: _filter,
+              onChanged: _setFilter,
             ),
+          ],
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final wide = constraints.maxWidth >= 900;
+              final cards = [
+                _KpiCard(
+                  label: 'Paid sales',
+                  value: Money.format(_saleTotalCents, currency),
+                  footnote: _periodFootnote,
+                  dark: true,
+                ),
+                _KpiCard(
+                  label: 'Paid orders',
+                  value: '$_orderCount',
+                  footnote: '$_openCount still open, $_unpaidCount unpaid',
+                ),
+                _KpiCard(
+                  label: 'Average ticket',
+                  value: Money.format(_avgTicket, currency),
+                  footnote: 'Per paid order',
+                ),
+                _KpiCard(
+                  label: 'Service + delivery charges',
+                  value: Money.format(_chargesCents, currency),
+                  footnote: 'Included in paid sales',
+                ),
+              ];
+              if (wide) {
+                return Row(
+                  children: [
+                    for (var i = 0; i < cards.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 16),
+                      Expanded(child: cards[i]),
+                    ],
+                  ],
+                );
+              }
+              return Wrap(
+                spacing: 16,
+                runSpacing: 16,
+                children: [
+                  for (final c in cards)
+                    SizedBox(width: (constraints.maxWidth - 16) / 2, child: c),
+                ],
+              );
+            },
           ),
-          const SizedBox(height: 16),
-          Expanded(
-            child: Card(
-              clipBehavior: Clip.antiAlias,
-              child: _loading
-                  ? const Center(child: CircularProgressIndicator())
-                  : _error != null
-                      ? Center(child: Text(_error!, style: const TextStyle(color: TillColors.muted)))
-                      : _orders.isEmpty
-                          ? const Center(
-                              child: Text('No orders in this period', style: TextStyle(color: TillColors.muted)),
-                            )
-                          : LayoutBuilder(
-                              builder: (context, constraints) {
-                                return SingleChildScrollView(
-                                  child: SingleChildScrollView(
+        ),
+        const SizedBox(height: 16),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: _loading
+                    ? const Center(child: CircularProgressIndicator())
+                    : _error != null
+                        ? Center(
+                            child: Text(
+                              _error!,
+                              style: const TextStyle(fontFamily: 'Inter', color: AppColors.textSubtle),
+                            ),
+                          )
+                        : _orders.isEmpty
+                            ? const Center(
+                                child: Text(
+                                  'No paid orders in this period',
+                                  style: TextStyle(fontFamily: 'Inter', color: AppColors.textSubtle),
+                                ),
+                              )
+                            : LayoutBuilder(
+                                builder: (context, constraints) {
+                                  return SingleChildScrollView(
                                     scrollDirection: Axis.horizontal,
-                                    child: ConstrainedBox(
-                                      constraints: BoxConstraints(minWidth: constraints.maxWidth),
-                                      child: DataTable(
-                                        headingRowColor: WidgetStateProperty.all(TillColors.headerFill),
-                                        columns: const [
-                                          DataColumn(label: Text('Order')),
-                                          DataColumn(label: Text('Time')),
-                                          DataColumn(label: Text('Type')),
-                                          DataColumn(label: Text('Table')),
-                                          DataColumn(label: Text('Staff')),
-                                          DataColumn(label: Text('Items')),
-                                          DataColumn(label: Text('Status')),
-                                          DataColumn(label: Text('Total'), numeric: true),
-                                        ],
-                                        rows: [
-                                          for (final order in _orders) _row(order, currency),
+                                    child: SizedBox(
+                                      width: constraints.maxWidth < 760 ? 760 : constraints.maxWidth,
+                                      child: Column(
+                                        children: [
+                                          const _SalesHeader(),
+                                          Expanded(
+                                            child: ListView.builder(
+                                              itemCount: _orders.length,
+                                              itemBuilder: (context, i) {
+                                                final order = _orders[i];
+                                                final paidAt = DateTime.tryParse(order.paidAt ?? order.createdAt)?.toLocal();
+                                                final itemsCents = order.totalCents - order.serviceChargeCents;
+                                                return _SalesRow(
+                                                  orderId: order.displayId,
+                                                  paidAt: paidAt == null ? '—' : _timeLabel.format(paidAt),
+                                                  type: _typeLabel(order),
+                                                  paidBy: order.placedByName?.isNotEmpty == true
+                                                      ? order.placedByName!
+                                                      : '—',
+                                                  itemsCents: itemsCents,
+                                                  chargesCents: order.serviceChargeCents,
+                                                  totalCents: order.totalCents,
+                                                  currency: currency,
+                                                );
+                                              },
+                                            ),
+                                          ),
+                                          _SalesFooter(
+                                            orderCount: _orderCount,
+                                            itemsCents: _itemsCents,
+                                            chargesCents: _chargesCents,
+                                            totalCents: _saleTotalCents,
+                                            currency: currency,
+                                          ),
                                         ],
                                       ),
                                     ),
-                                  ),
-                                );
-                              },
-                            ),
+                                  );
+                                },
+                              ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _KpiCard extends StatelessWidget {
+  const _KpiCard({
+    required this.label,
+    required this.value,
+    required this.footnote,
+    this.dark = false,
+  });
+
+  final String label;
+  final String value;
+  final String footnote;
+  final bool dark;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+      decoration: BoxDecoration(
+        color: dark ? AppColors.text : AppColors.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: dark ? AppColors.text : AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontFamily: 'Inter',
+              fontSize: 13,
+              color: dark ? AppColors.surface.withValues(alpha: 0.72) : AppColors.textSubtle,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            value,
+            style: TextStyle(
+              fontFamily: 'Inter',
+              fontSize: 26,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.26,
+              color: dark ? AppColors.surface : AppColors.text,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            footnote,
+            style: TextStyle(
+              fontFamily: 'Inter',
+              fontSize: 12,
+              color: dark ? AppColors.surface.withValues(alpha: 0.72) : AppColors.textSubtle,
             ),
           ),
         ],
       ),
     );
   }
+}
 
-  DataRow _row(Order order, String currency) {
-    final created = DateTime.tryParse(order.createdAt)?.toLocal();
-    final itemCount = order.items.fold<int>(0, (n, i) => n + i.qty);
-    final muted = order.isCancelled;
-    TextStyle style({bool bold = false}) => TextStyle(
-          color: muted ? TillColors.muted : TillColors.text,
-          fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
-          decoration: muted ? TextDecoration.lineThrough : null,
-        );
+class _SalesHeader extends StatelessWidget {
+  const _SalesHeader();
 
-    return DataRow(
-      cells: [
-        DataCell(Text(order.displayId, style: style(bold: true))),
-        DataCell(Text(created == null ? '—' : _timeLabel.format(created), style: style())),
-        DataCell(Text(order.orderType.label, style: style())),
-        DataCell(Text(order.tableNumber?.isNotEmpty == true ? order.tableNumber! : '—', style: style())),
-        DataCell(Text(order.placedByName?.isNotEmpty == true ? order.placedByName! : '—', style: style())),
-        DataCell(Text('$itemCount', style: style())),
-        DataCell(_statusChip(order)),
-        DataCell(Text(Money.format(order.totalCents, currency), style: style(bold: true))),
-      ],
+  @override
+  Widget build(BuildContext context) {
+    const style = TextStyle(
+      fontFamily: 'Inter',
+      fontSize: 12,
+      fontWeight: FontWeight.w600,
+      color: AppColors.textSubtle,
     );
-  }
-
-  Widget _statusChip(Order order) {
-    final label = order.isCancelled
-        ? 'Cancelled'
-        : order.isBillPrinted
-            ? 'Printed'
-            : order.status;
-    final color = order.isCancelled
-        ? TillColors.danger
-        : order.isBillPrinted
-            ? TillColors.success
-            : TillColors.amber;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 12),
+      color: AppColors.background,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: const Row(
+        children: [
+          Expanded(flex: 2, child: Text('Order', style: style)),
+          Expanded(flex: 2, child: Text('Paid at', style: style)),
+          Expanded(flex: 3, child: Text('Type', style: style)),
+          Expanded(flex: 2, child: Text('Marked paid by', style: style)),
+          Expanded(
+            flex: 2,
+            child: Align(alignment: Alignment.centerRight, child: Text('Items', style: style)),
+          ),
+          Expanded(
+            flex: 2,
+            child: Align(alignment: Alignment.centerRight, child: Text('Charges', style: style)),
+          ),
+          Expanded(
+            flex: 2,
+            child: Align(alignment: Alignment.centerRight, child: Text('Total', style: style)),
+          ),
+        ],
       ),
     );
   }
+}
 
-  Widget _seg(String label, bool selected, VoidCallback onTap, {IconData? icon}) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 8),
-      child: Material(
-        color: selected ? Colors.white : Colors.transparent,
-        elevation: selected ? 1 : 0,
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(8),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: const Color(0x80C6C6CD)),
-            ),
-            child: Row(
-              children: [
-                if (icon != null) ...[Icon(icon, size: 14), const SizedBox(width: 6)],
-                Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-              ],
+class _SalesRow extends StatelessWidget {
+  const _SalesRow({
+    required this.orderId,
+    required this.paidAt,
+    required this.type,
+    required this.paidBy,
+    required this.itemsCents,
+    required this.chargesCents,
+    required this.totalCents,
+    required this.currency,
+  });
+
+  final String orderId;
+  final String paidAt;
+  final String type;
+  final String paidBy;
+  final int itemsCents;
+  final int chargesCents;
+  final int totalCents;
+  final String currency;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: AppColors.border)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            flex: 2,
+            child: Text(
+              orderId,
+              style: const TextStyle(fontFamily: 'Inter', fontSize: 14, fontWeight: FontWeight.w600),
             ),
           ),
-        ),
+          Expanded(
+            flex: 2,
+            child: Text(
+              paidAt,
+              style: const TextStyle(fontFamily: 'Inter', fontSize: 14, color: AppColors.textMuted),
+            ),
+          ),
+          Expanded(
+            flex: 3,
+            child: Text(type, style: const TextStyle(fontFamily: 'Inter', fontSize: 14)),
+          ),
+          Expanded(
+            flex: 2,
+            child: Text(paidBy, style: const TextStyle(fontFamily: 'Inter', fontSize: 14)),
+          ),
+          Expanded(
+            flex: 2,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: MoneyText(itemsCents, currency: currency, fontSize: 14, fontWeight: FontWeight.w400),
+            ),
+          ),
+          Expanded(
+            flex: 2,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: MoneyText(
+                chargesCents,
+                currency: currency,
+                fontSize: 14,
+                fontWeight: FontWeight.w400,
+                color: AppColors.textSubtle,
+              ),
+            ),
+          ),
+          Expanded(
+            flex: 2,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: MoneyText(totalCents, currency: currency, fontSize: 14, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SalesFooter extends StatelessWidget {
+  const _SalesFooter({
+    required this.orderCount,
+    required this.itemsCents,
+    required this.chargesCents,
+    required this.totalCents,
+    required this.currency,
+  });
+
+  final int orderCount;
+  final int itemsCents;
+  final int chargesCents;
+  final int totalCents;
+  final String currency;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: AppColors.background,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+      child: Row(
+        children: [
+          Expanded(
+            flex: 9,
+            child: Text(
+              'Total · $orderCount order${orderCount == 1 ? '' : 's'}',
+              style: const TextStyle(fontFamily: 'Inter', fontSize: 14, fontWeight: FontWeight.w700),
+            ),
+          ),
+          Expanded(
+            flex: 2,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: MoneyText(itemsCents, currency: currency, fontSize: 14, fontWeight: FontWeight.w600),
+            ),
+          ),
+          Expanded(
+            flex: 2,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: MoneyText(chargesCents, currency: currency, fontSize: 14, fontWeight: FontWeight.w600),
+            ),
+          ),
+          Expanded(
+            flex: 2,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: MoneyText(totalCents, currency: currency, fontSize: 14, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
       ),
     );
   }
