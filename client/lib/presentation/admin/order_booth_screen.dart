@@ -1,19 +1,19 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../domain/models/models.dart';
 import '../../providers.dart';
-import '../../theme/app_theme.dart';
+import '../../ui/theme/app_colors.dart';
+import '../../ui/widgets/money_text.dart';
+import '../../ui/widgets/page_header.dart';
 import '../shared_widgets/menu_order_builder.dart';
+import 'finish_bill_dialog.dart';
 
-/// True only for host business 404s about a missing order — not generic route/API 404s.
 bool _isOrderMissingOnHost(Object error) {
-  final msg = '$error'.toLowerCase();
-  return msg.contains('order not found');
+  return '$error'.toLowerCase().contains('order not found');
 }
 
 class OrderBoothScreen extends ConsumerStatefulWidget {
@@ -25,6 +25,7 @@ class OrderBoothScreen extends ConsumerStatefulWidget {
 
 class _OrderBoothScreenState extends ConsumerState<OrderBoothScreen> {
   final Set<String> _billPrintedIds = {};
+  bool _refreshing = false;
 
   @override
   void initState() {
@@ -33,6 +34,8 @@ class _OrderBoothScreenState extends ConsumerState<OrderBoothScreen> {
   }
 
   Future<void> _refreshFromHost() async {
+    if (_refreshing) return;
+    setState(() => _refreshing = true);
     try {
       final now = DateTime.now();
       final ymd =
@@ -48,8 +51,6 @@ class _OrderBoothScreenState extends ConsumerState<OrderBoothScreen> {
         }
       }
 
-      // Drop ghost cards left after SQL deletes / host restore while app stayed open.
-      // Keep pending + permanently-failed outbox orders so a failed sync cannot wipe the card.
       final unsynced = await db.unsyncedOutbox();
       final keepIds = <String>{};
       for (final row in unsynced) {
@@ -73,6 +74,8 @@ class _OrderBoothScreenState extends ConsumerState<OrderBoothScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Could not refresh booth from host: $e')),
       );
+    } finally {
+      if (mounted) setState(() => _refreshing = false);
     }
   }
 
@@ -98,6 +101,7 @@ class _OrderBoothScreenState extends ConsumerState<OrderBoothScreen> {
                       const Text(
                         'Place online order',
                         style: TextStyle(
+                          fontFamily: 'Inter',
                           fontSize: 20,
                           fontWeight: FontWeight.w700,
                         ),
@@ -155,6 +159,7 @@ class _OrderBoothScreenState extends ConsumerState<OrderBoothScreen> {
                       Text(
                         'Edit ${order.displayId}',
                         style: const TextStyle(
+                          fontFamily: 'Inter',
                           fontSize: 20,
                           fontWeight: FontWeight.w700,
                         ),
@@ -192,378 +197,20 @@ class _OrderBoothScreenState extends ConsumerState<OrderBoothScreen> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final all = ref
-        .watch(ordersProvider)
-        .maybeWhen(data: (v) => v, orElse: () => <Order>[]);
-    final currency = ref.watch(currencyProvider);
-    final now = DateTime.now();
-    final today = all.where((o) {
-      final created = DateTime.tryParse(o.createdAt)?.toLocal();
-      if (created == null) return false;
-      return created.year == now.year &&
-          created.month == now.month &&
-          created.day == now.day;
-    }).toList()..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-
-    final open = today.where((o) => !o.isCancelled && !_isBillPrinted(o));
-    final tablet = open.where((o) => o.source == OrderSource.tablet).toList();
-    final onlineDelivery = open
-        .where(
-          (o) =>
-              o.source == OrderSource.online &&
-              o.orderType == OrderType.delivery,
-        )
-        .toList();
-    final onlineTakeaway = open
-        .where(
-          (o) =>
-              o.source == OrderSource.online &&
-              o.orderType != OrderType.delivery,
-        )
-        .toList();
-    // Billed but unpaid — leave when Mark paid (then appears in Sales).
-    final completed = today
-        .where((o) => !o.isCancelled && _isBillPrinted(o) && !o.isPaid)
-        .toList();
-    final wide = MediaQuery.sizeOf(context).width >= 1280;
-
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Order booth',
-                      style: TextStyle(
-                        fontSize: 36,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.72,
-                      ),
-                    ),
-                    SizedBox(height: 8),
-                    Text(
-                      'Kitchen ticket prints on place. Print the bill to move to All orders (Unpaid). Mark paid to send it to Sales. Cancelled orders stay in Orders only.',
-                      style: TextStyle(color: TillColors.muted, fontSize: 16),
-                    ),
-                  ],
-                ),
-              ),
-              FilledButton.icon(
-                onPressed: _placeOnlineOrder,
-                icon: const Icon(Icons.phone_in_talk_outlined, size: 16),
-                label: const Text('Place online order'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-          Expanded(
-            child: wide
-                ? Row(
-                    children: [
-                      Expanded(
-                        child: _column(
-                          'Tablet orders',
-                          tablet,
-                          currency,
-                          const Color(0xFFDBEAFE),
-                          TillColors.primary,
-                          showCharge: true,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _column(
-                          'Online (Delivery)',
-                          onlineDelivery,
-                          currency,
-                          const Color(0xFFD1FAE5),
-                          const Color(0xFF047857),
-                          showCharge: true,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _column(
-                          'Online (Takeaway)',
-                          onlineTakeaway,
-                          currency,
-                          const Color(0xFFFEF3C7),
-                          const Color(0xFFB45309),
-                          showCharge: true,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _column(
-                          'All orders',
-                          completed,
-                          currency,
-                          const Color(0xFFE6E8EA),
-                          TillColors.ink,
-                          showCharge: false,
-                          showMarkPaid: true,
-                        ),
-                      ),
-                    ],
-                  )
-                : ListView(
-                    children: [
-                      SizedBox(
-                        height: 360,
-                        child: _column(
-                          'Tablet orders',
-                          tablet,
-                          currency,
-                          const Color(0xFFDBEAFE),
-                          TillColors.primary,
-                          showCharge: true,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        height: 360,
-                        child: _column(
-                          'Online (Delivery)',
-                          onlineDelivery,
-                          currency,
-                          const Color(0xFFD1FAE5),
-                          const Color(0xFF047857),
-                          showCharge: true,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        height: 360,
-                        child: _column(
-                          'Online (Takeaway)',
-                          onlineTakeaway,
-                          currency,
-                          const Color(0xFFFEF3C7),
-                          const Color(0xFFB45309),
-                          showCharge: true,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        height: 360,
-                        child: _column(
-                          'All orders',
-                          completed,
-                          currency,
-                          const Color(0xFFE6E8EA),
-                          TillColors.ink,
-                          showCharge: false,
-                          showMarkPaid: true,
-                        ),
-                      ),
-                    ],
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-
   bool _isBillPrinted(Order order) {
     return order.printedAt != null || _billPrintedIds.contains(order.id);
   }
 
-  Widget _column(
-    String title,
-    List<Order> orders,
-    String currency,
-    Color badge,
-    Color accent, {
-    required bool showCharge,
-    bool showMarkPaid = false,
-  }) {
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            decoration: BoxDecoration(
-              color: badge.withValues(alpha: 0.55),
-              border: Border(
-                bottom: BorderSide(color: accent.withValues(alpha: 0.12)),
-              ),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 15,
-                      color: accent,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    '${orders.length}',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: accent,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: orders.isEmpty
-                ? const Center(
-                    child: Text(
-                      'No orders yet today',
-                      style: TextStyle(color: TillColors.muted),
-                    ),
-                  )
-                : ListView.separated(
-                    padding: const EdgeInsets.all(12),
-                    itemCount: orders.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 8),
-                    itemBuilder: (context, i) {
-                      final order = orders[i];
-                      final billPrinted = _isBillPrinted(order);
-                      final allowCharge =
-                          showCharge && !order.isCancelled && !billPrinted;
-                      return _OrderCard(
-                        // Stable key so charge-field State is not reused on another order
-                        // after Print bill removes/reorders cards in the list.
-                        key: ValueKey(order.id),
-                        order: order,
-                        currency: currency,
-                        showChargeField: allowCharge,
-                        showMarkPaid: showMarkPaid && !order.isPaid,
-                        billPrinted: billPrinted,
-                        onBillPrinted: (id) =>
-                            setState(() => _billPrintedIds.add(id)),
-                        onEdit: allowCharge ? () => _editOrder(order) : null,
-                      );
-                    },
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _OrderCard extends ConsumerStatefulWidget {
-  const _OrderCard({
-    super.key,
-    required this.order,
-    required this.currency,
-    required this.showChargeField,
-    required this.showMarkPaid,
-    required this.billPrinted,
-    required this.onBillPrinted,
-    this.onEdit,
-  });
-
-  final Order order;
-  final String currency;
-  final bool showChargeField;
-  final bool showMarkPaid;
-  final bool billPrinted;
-  final ValueChanged<String> onBillPrinted;
-  final VoidCallback? onEdit;
-
-  @override
-  ConsumerState<_OrderCard> createState() => _OrderCardState();
-}
-
-class _OrderCardState extends ConsumerState<_OrderCard> {
-  late final TextEditingController _charge;
-  bool _busy = false;
-
-  String _formatCents(int cents) =>
-      (cents / 100).toStringAsFixed(cents % 100 == 0 ? 0 : 2);
-
-  String _initialChargeText(Order order) {
-    if (order.serviceChargeCents > 0) {
-      return _formatCents(order.serviceChargeCents);
+  Future<void> _openBill(Order order) async {
+    final result = await showFinishBillDialog(context, order: order);
+    if (result == null) return;
+    if (result.printed) {
+      setState(() => _billPrintedIds.add(result.order.id));
     }
-    final mode = ref.read(serviceChargeModeProvider);
-    final bps = ref.read(serviceChargeBpsProvider);
-    if (mode == ServiceChargeMode.fixed && bps > 0) {
-      final subtotal = order.totalCents - order.serviceChargeCents;
-      final suggested = (subtotal * bps / 10000).round();
-      if (suggested > 0) return _formatCents(suggested);
-    }
-    return '';
+    await _refreshFromHost();
   }
 
-  @override
-  void initState() {
-    super.initState();
-    _charge = TextEditingController(text: _initialChargeText(widget.order));
-  }
-
-  @override
-  void didUpdateWidget(covariant _OrderCard oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    // If the same State ever gets a different order, reset the charge field.
-    if (oldWidget.order.id != widget.order.id) {
-      _charge.text = _initialChargeText(widget.order);
-      return;
-    }
-    if (oldWidget.order.serviceChargeCents != widget.order.serviceChargeCents &&
-        widget.order.serviceChargeCents > 0) {
-      final next = _formatCents(widget.order.serviceChargeCents);
-      if (_charge.text != next) _charge.text = next;
-    }
-  }
-
-  @override
-  void dispose() {
-    _charge.dispose();
-    super.dispose();
-  }
-
-  String get _chargeLabel =>
-      widget.order.orderType == OrderType.delivery ? 'Delivery' : 'Service';
-
-  Future<void> _applyAndPrint() async {
-    if (_busy || widget.order.isCancelled) return;
-    // Empty field means 0 — matches host "0 allowed" and avoids false validation.
-    final trimmedCharge = _charge.text.trim();
-    final cents = trimmedCharge.isEmpty ? 0 : Money.tryParseToCents(trimmedCharge);
-    if (cents == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Enter a valid ${_chargeLabel.toLowerCase()} amount (0 allowed)',
-          ),
-        ),
-      );
-      return;
-    }
-    setState(() => _busy = true);
+  Future<void> _reprint(Order order) async {
     try {
       final session = ref.read(sessionProvider);
       final api = ref.read(apiClientProvider);
@@ -574,58 +221,30 @@ class _OrderCardState extends ConsumerState<_OrderCard> {
       if (userId != null && role != null) {
         api.setAuth(userId: userId, role: role.name);
       }
-
       final result = await api.applyOrderServiceCharge(
-        orderId: widget.order.id,
-        serviceChargeCents: cents,
+        orderId: order.id,
+        serviceChargeCents: order.serviceChargeCents,
       );
       await ref.read(localDbProvider).upsertOrderFromHost(result.order);
       if (!mounted) return;
-      if (result.printed) {
-        widget.onBillPrinted(widget.order.id);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('${widget.order.displayId}: moved to All orders'),
-          ),
-        );
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              '${widget.order.displayId}: ${_chargeLabel.toLowerCase()} saved, but print failed'
-              '${result.printError != null ? ': ${result.printError}' : ''}. '
-              'Fix the printer and try Print bill again.',
-            ),
-          ),
-        );
-      }
-    } catch (e) {
-      // Only purge local row when host says the *order* is missing — not route/API 404s.
-      final missingOnHost = _isOrderMissingOnHost(e);
-      if (missingOnHost) {
-        try {
-          await ref.read(localDbProvider).deleteOrderLocally(widget.order.id);
-        } catch (_) {}
-      }
-      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            missingOnHost
-                ? '${widget.order.displayId} is not on the host (removed from booth). '
-                    'Ask waiter to place the order again, then print bill.'
-                : 'Could not print bill: $e',
+            result.printed
+                ? '${order.displayId}: bill reprinted'
+                : '${order.displayId}: reprint failed${result.printError != null ? ': ${result.printError}' : ''}',
           ),
         ),
       );
-    } finally {
-      if (mounted) setState(() => _busy = false);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not reprint: $e')),
+      );
     }
   }
 
-  Future<void> _markPaid() async {
-    if (_busy || widget.order.isCancelled || widget.order.isPaid) return;
-    setState(() => _busy = true);
+  Future<void> _markPaid(Order order) async {
     try {
       final session = ref.read(sessionProvider);
       final api = ref.read(apiClientProvider);
@@ -636,19 +255,17 @@ class _OrderCardState extends ConsumerState<_OrderCard> {
       if (userId != null && role != null) {
         api.setAuth(userId: userId, role: role.name);
       }
-      final updated = await api.markOrderPaid(widget.order.id);
+      final updated = await api.markOrderPaid(order.id);
       await ref.read(localDbProvider).upsertOrderFromHost(updated);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('${widget.order.displayId}: marked paid — moved to Sales'),
-        ),
+        SnackBar(content: Text('${order.displayId}: marked paid — moved to Sales')),
       );
     } catch (e) {
       final missing = _isOrderMissingOnHost(e);
       if (missing) {
         try {
-          await ref.read(localDbProvider).deleteOrderLocally(widget.order.id);
+          await ref.read(localDbProvider).deleteOrderLocally(order.id);
         } catch (_) {}
       }
       if (!mounted) return;
@@ -656,257 +273,669 @@ class _OrderCardState extends ConsumerState<_OrderCard> {
         SnackBar(
           content: Text(
             missing
-                ? '${widget.order.displayId} is not on the host (removed from booth). '
-                    'Fully restart TillSync if Mark paid keeps failing.'
+                ? '${order.displayId} is not on the host (removed from booth).'
                 : 'Could not mark paid: $e',
           ),
         ),
       );
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final order = widget.order;
-    final currency = widget.currency;
-    final created = DateTime.tryParse(order.createdAt)?.toLocal();
-    final time = created == null ? '' : DateFormat.jm().format(created);
-    final tableLabel = order.tableNumber?.isNotEmpty == true
-        ? order.tableNumber!
-        : '';
-    final who = order.isOnline
-        ? (order.note ?? '')
-        : (order.placedByName ?? '');
-    final symbol = Money.symbols[currency] ?? currency;
+    final all = ref.watch(ordersProvider).maybeWhen(data: (v) => v, orElse: () => <Order>[]);
+    final currency = ref.watch(currencyProvider);
+    final floor = ref.watch(floorPlanProvider);
+    final now = DateTime.now();
+    final today = all.where((o) {
+      final created = DateTime.tryParse(o.createdAt)?.toLocal();
+      if (created == null) return false;
+      return created.year == now.year && created.month == now.month && created.day == now.day;
+    }).toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
-    return Opacity(
-      opacity: order.isCancelled ? 0.55 : 1,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0x80C6C6CD)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Wrap(
+    final open = today.where((o) => !o.isCancelled && !_isBillPrinted(o));
+    final tablet = open.where((o) => o.source == OrderSource.tablet).toList();
+    final onlineDelivery = open
+        .where((o) => o.source == OrderSource.online && o.orderType == OrderType.delivery)
+        .toList();
+    final onlineTakeaway = open
+        .where((o) => o.source == OrderSource.online && o.orderType != OrderType.delivery)
+        .toList();
+    final billed = today.where((o) => !o.isCancelled && _isBillPrinted(o) && !o.isPaid).toList();
+    final wide = MediaQuery.sizeOf(context).width >= 1280;
+
+    final columns = [
+      _BoothColumnData(
+        title: 'Tablet orders',
+        accent: const Color(0xFF2563EB),
+        orders: tablet,
+        mode: _CardMode.open,
+      ),
+      _BoothColumnData(
+        title: 'Online · Delivery',
+        accent: const Color(0xFF0F766E),
+        orders: onlineDelivery,
+        mode: _CardMode.open,
+      ),
+      _BoothColumnData(
+        title: 'Online · Takeaway',
+        accent: const Color(0xFFB45309),
+        orders: onlineTakeaway,
+        mode: _CardMode.open,
+      ),
+      _BoothColumnData(
+        title: 'Billed · Unpaid',
+        accent: AppColors.text,
+        orders: billed,
+        mode: _CardMode.billed,
+        footerNote: 'Cancelled orders stay in Orders only.',
+      ),
+    ];
+
+    return ColoredBox(
+      color: AppColors.background,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PageHeader(
+            title: 'Order booth',
+            subtitle: "Today's open orders. Add the charge, print the bill, then mark paid.",
+            actions: [
+              OutlinedButton.icon(
+                onPressed: _refreshing ? null : _refreshFromHost,
+                icon: _refreshing
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.refresh, size: 16),
+                label: const Text('Refresh'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 36),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                ),
+              ),
+              FilledButton.icon(
+                onPressed: _placeOnlineOrder,
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('Place online order'),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 40),
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                ),
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+            child: Wrap(
               spacing: 8,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
+              runSpacing: 8,
+              children: const [
+                _FlowChip(step: '1', label: 'Placed: kitchen ticket prints'),
+                _FlowChip(step: '2', label: 'Add service / delivery charge'),
+                _FlowChip(step: '3', label: 'Print bill: moves to Billed'),
+                _FlowChip(step: '4', label: 'Mark paid: goes to Sales'),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+              child: wide
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var i = 0; i < columns.length; i++) ...[
+                          if (i > 0) const SizedBox(width: 16),
+                          Expanded(
+                            child: _BoothColumn(
+                              data: columns[i],
+                              currency: currency,
+                              floor: floor,
+                              onEdit: _editOrder,
+                              onBill: _openBill,
+                              onReprint: _reprint,
+                              onMarkPaid: _markPaid,
+                            ),
+                          ),
+                        ],
+                      ],
+                    )
+                  : ListView(
+                      children: [
+                        for (final col in columns) ...[
+                          SizedBox(
+                            height: 420,
+                            child: _BoothColumn(
+                              data: col,
+                              currency: currency,
+                              floor: floor,
+                              onEdit: _editOrder,
+                              onBill: _openBill,
+                              onReprint: _reprint,
+                              onMarkPaid: _markPaid,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                        ],
+                      ],
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+enum _CardMode { open, billed }
+
+class _BoothColumnData {
+  const _BoothColumnData({
+    required this.title,
+    required this.accent,
+    required this.orders,
+    required this.mode,
+    this.footerNote,
+  });
+
+  final String title;
+  final Color accent;
+  final List<Order> orders;
+  final _CardMode mode;
+  final String? footerNote;
+}
+
+class _FlowChip extends StatelessWidget {
+  const _FlowChip({required this.step, required this.label});
+
+  final String step;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            step,
+            style: const TextStyle(
+              fontFamily: 'Inter',
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: AppColors.text,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: const TextStyle(
+              fontFamily: 'Inter',
+              fontSize: 12,
+              color: AppColors.textMuted,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BoothColumn extends StatelessWidget {
+  const _BoothColumn({
+    required this.data,
+    required this.currency,
+    required this.floor,
+    required this.onEdit,
+    required this.onBill,
+    required this.onReprint,
+    required this.onMarkPaid,
+  });
+
+  final _BoothColumnData data;
+  final String currency;
+  final FloorPlan floor;
+  final ValueChanged<Order> onEdit;
+  final ValueChanged<Order> onBill;
+  final ValueChanged<Order> onReprint;
+  final ValueChanged<Order> onMarkPaid;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceSunken,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 4, 6, 10),
+            child: Row(
               children: [
-                Text(
-                  order.displayId,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13,
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(color: data.accent, shape: BoxShape.circle),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    data.title,
+                    style: const TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.text,
+                    ),
                   ),
                 ),
-                Text(
-                  order.orderType.label,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 12,
-                    color: TillColors.ink,
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    '${data.orders.length}',
+                    style: const TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 12,
+                      color: Color(0xFF3F3F46),
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
                   ),
                 ),
-                Text(
-                  order.isOnline ? '(Online)' : '(Tablet)',
-                  style: TextStyle(
-                    color: order.isOnline
-                        ? const Color(0xFF047857)
-                        : TillColors.primary,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 12,
-                  ),
-                ),
-                if (widget.showMarkPaid)
-                  const Text(
-                    'Unpaid',
-                    style: TextStyle(
-                      color: Color(0xFFB45309),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
+              ],
+            ),
+          ),
+          Expanded(
+            child: data.orders.isEmpty
+                ? const Center(
+                    child: Text(
+                      'No orders yet today',
+                      style: TextStyle(
+                        fontFamily: 'Inter',
+                        color: AppColors.textSubtle,
+                        fontSize: 13,
+                      ),
                     ),
                   )
-                else if (widget.billPrinted)
-                  const Text(
-                    'Bill printed',
-                    style: TextStyle(
-                      color: Color(0xFF047857),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                    ),
+                : ListView.separated(
+                    itemCount: data.orders.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 10),
+                    itemBuilder: (context, i) {
+                      final order = data.orders[i];
+                      return _BoothOrderCard(
+                        key: ValueKey(order.id),
+                        order: order,
+                        currency: currency,
+                        floor: floor,
+                        mode: data.mode,
+                        onEdit: () => onEdit(order),
+                        onBill: () => onBill(order),
+                        onReprint: () => onReprint(order),
+                        onMarkPaid: () => onMarkPaid(order),
+                      );
+                    },
                   ),
-                Text(
-                  order.isCancelled ? 'Cancelled · $time' : time,
+          ),
+          if (data.footerNote != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(6, 8, 6, 4),
+              child: Text(
+                data.footerNote!,
+                style: const TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 12,
+                  color: AppColors.textSubtle,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BoothOrderCard extends StatelessWidget {
+  const _BoothOrderCard({
+    super.key,
+    required this.order,
+    required this.currency,
+    required this.floor,
+    required this.mode,
+    required this.onEdit,
+    required this.onBill,
+    required this.onReprint,
+    required this.onMarkPaid,
+  });
+
+  final Order order;
+  final String currency;
+  final FloorPlan floor;
+  final _CardMode mode;
+  final VoidCallback onEdit;
+  final VoidCallback onBill;
+  final VoidCallback onReprint;
+  final VoidCallback onMarkPaid;
+
+  String _itemLabel(OrderItem item) {
+    final name = item.productName ?? item.productId;
+    final v = item.variantName?.trim();
+    if (v == null || v.isEmpty) return name;
+    return '$name · $v';
+  }
+
+  String _typeChip() {
+    if (order.orderType == OrderType.dineIn) {
+      final table = order.tableNumber;
+      return table == null || table.isEmpty ? 'Dine in' : 'Dine in · $table';
+    }
+    return order.orderType.label;
+  }
+
+  Color get _typeFg {
+    switch (order.orderType) {
+      case OrderType.delivery:
+        return const Color(0xFF0F766E);
+      case OrderType.takeaway:
+        return AppColors.warningText;
+      case OrderType.dineIn:
+        return AppColors.info;
+    }
+  }
+
+  Color get _typeBg {
+    switch (order.orderType) {
+      case OrderType.delivery:
+        return const Color(0xFFE6F6F3);
+      case OrderType.takeaway:
+        return AppColors.warningBg;
+      case OrderType.dineIn:
+        return AppColors.infoBg;
+    }
+  }
+
+  String _subtitle() {
+    DiningTable? table;
+    if (order.tableId != null) {
+      for (final t in floor.tables) {
+        if (t.id == order.tableId) {
+          table = t;
+          break;
+        }
+      }
+    }
+    final parts = <String>[];
+    if (table?.hallName != null && table!.hallName!.isNotEmpty) {
+      parts.add(table.hallName!);
+    } else if (order.tableNumber != null && order.tableNumber!.isNotEmpty && order.orderType == OrderType.dineIn) {
+      parts.add(order.tableNumber!);
+    }
+    if (order.isOnline) {
+      if (order.note != null && order.note!.isNotEmpty) parts.add(order.note!);
+      if (order.tableNumber != null &&
+          order.tableNumber!.isNotEmpty &&
+          order.orderType != OrderType.dineIn) {
+        parts.add(order.tableNumber!);
+      }
+    } else if (order.placedByName != null && order.placedByName!.isNotEmpty) {
+      parts.add('Waiter ${order.placedByName}');
+    }
+    return parts.join(' · ');
+  }
+
+  String _age() {
+    final created = DateTime.tryParse(order.createdAt)?.toLocal();
+    if (created == null) return '';
+    if (mode == _CardMode.billed && order.printedAt != null) {
+      final printed = DateTime.tryParse(order.printedAt!)?.toLocal();
+      if (printed != null) return 'Bill ${DateFormat.jm().format(printed)}';
+    }
+    final mins = DateTime.now().difference(created).inMinutes;
+    if (mins <= 0) return 'now';
+    return '$mins min';
+  }
+
+  bool get _synced => order.syncedAt != null && order.syncedAt!.isNotEmpty;
+
+  @override
+  Widget build(BuildContext context) {
+    final itemsSubtotal = (order.totalCents - order.serviceChargeCents).clamp(0, 1 << 30);
+    final age = _age();
+    final late = () {
+      final created = DateTime.tryParse(order.createdAt)?.toLocal();
+      if (created == null) return false;
+      return DateTime.now().difference(created).inMinutes >= 12 && mode == _CardMode.open;
+    }();
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                order.displayId,
+                style: const TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: _typeBg,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  _typeChip(),
                   style: TextStyle(
-                    color: order.isCancelled
-                        ? TillColors.danger
-                        : TillColors.muted,
+                    fontFamily: 'Inter',
                     fontSize: 12,
-                    fontWeight: order.isCancelled
-                        ? FontWeight.w600
-                        : FontWeight.w400,
+                    fontWeight: FontWeight.w600,
+                    color: _typeFg,
                   ),
                 ),
-              ],
-            ),
+              ),
+              const Spacer(),
+              if (age.isNotEmpty)
+                Text(
+                  age,
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 12,
+                    fontWeight: late ? FontWeight.w600 : FontWeight.w400,
+                    color: late ? AppColors.warning : AppColors.textSubtle,
+                  ),
+                ),
+            ],
+          ),
+          if (_subtitle().isNotEmpty) ...[
             const SizedBox(height: 4),
             Text(
-              [
-                if (tableLabel.isNotEmpty) tableLabel,
-                if (who.isNotEmpty) who,
-              ].join(' · '),
-              style: const TextStyle(color: TillColors.muted, fontSize: 12),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              _subtitle(),
+              style: const TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 12,
+                color: AppColors.textSubtle,
+              ),
             ),
-            if (order.items.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              for (final item in order.items)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 2),
-                  child: Text(
-                    '${item.qty} × ${item.productName ?? item.productId}${item.variantName == null || item.variantName!.isEmpty ? '' : ' (${item.variantName})'}',
-                    style: const TextStyle(fontSize: 12, height: 1.25),
-                  ),
-                ),
-              const SizedBox(height: 2),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    Money.format(order.totalCents, currency),
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 12,
-                    ),
-                  ),
-                  if (widget.showChargeField && widget.onEdit != null)
-                    TextButton.icon(
-                      onPressed: _busy ? null : widget.onEdit,
-                      icon: const Icon(Icons.edit_outlined, size: 16),
-                      label: const Text('Edit order'),
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                      ),
-                    ),
-                ],
-              ),
-            ],
-            if (widget.showChargeField) ...[
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: SizedBox(
-                      height: 36,
-                      child: TextField(
-                        controller: _charge,
-                        enabled: !_busy,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        inputFormatters: [
-                          FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
-                        ],
-                        style: const TextStyle(fontSize: 13),
-                        textInputAction: TextInputAction.done,
-                        onSubmitted: (_) {
-                          if (!_busy) _applyAndPrint();
-                        },
-                        decoration: InputDecoration(
-                          labelText: '$_chargeLabel chg',
-                          hintText: '0',
-                          prefixText: '$symbol ',
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 8,
-                          ),
-                          border: const OutlineInputBorder(),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  SizedBox(
-                    height: 36,
-                    child: FilledButton(
-                      onPressed: _busy ? null : _applyAndPrint,
-                      style: FilledButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        visualDensity: VisualDensity.compact,
-                      ),
-                      child: _busy
-                          ? const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : Text(
-                              widget.billPrinted ? 'Reprint' : 'Print bill',
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                    ),
-                  ),
-                ],
-              ),
-            ] else ...[
-              if (order.serviceChargeCents > 0) ...[
-                const SizedBox(height: 4),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: Text(
-                    '${order.orderType == OrderType.delivery ? 'Delivery' : 'Service'}: ${Money.format(order.serviceChargeCents, currency)}',
-                    style: const TextStyle(
-                      color: TillColors.muted,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-              if (widget.showMarkPaid) ...[
-                const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: SizedBox(
-                    height: 34,
-                    child: FilledButton.icon(
-                      onPressed: _busy ? null : _markPaid,
-                      icon: _busy
-                          ? const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : const Icon(Icons.payments_outlined, size: 16),
-                      label: const Text('Mark paid'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF047857),
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        visualDensity: VisualDensity.compact,
-                        textStyle: const TextStyle(fontSize: 12),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ],
           ],
-        ),
+          if (mode == _CardMode.open) ...[
+            const SizedBox(height: 8),
+            for (final item in order.items.take(6))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 22,
+                      child: Text(
+                        '${item.qty}×',
+                        style: const TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Text(
+                        _itemLabel(item),
+                        style: const TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 13,
+                          color: Color(0xFF3F3F46),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (order.items.length > 6)
+              Text(
+                '+${order.items.length - 6} more',
+                style: const TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 12,
+                  color: AppColors.textSubtle,
+                ),
+              ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Icon(
+                  _synced ? Icons.check : Icons.schedule,
+                  size: 14,
+                  color: _synced ? AppColors.successText : AppColors.warningText,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  _synced ? 'Kitchen ticket printed' : 'Kitchen ticket queued',
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 12,
+                    color: _synced ? AppColors.successText : AppColors.warningText,
+                  ),
+                ),
+              ],
+            ),
+          ] else ...[
+            const SizedBox(height: 8),
+            _MoneyRow(label: 'Items', cents: itemsSubtotal, currency: currency),
+            if (order.serviceChargeCents > 0)
+              _MoneyRow(
+                label: order.orderType == OrderType.delivery ? 'Delivery charge' : 'Service charge',
+                cents: order.serviceChargeCents,
+                currency: currency,
+              ),
+          ],
+          const SizedBox(height: 10),
+          const Divider(height: 1, color: Color(0xFFF0EEEA)),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              MoneyText(order.totalCents, currency: currency, fontSize: 16, fontWeight: FontWeight.w700),
+              const Spacer(),
+              if (mode == _CardMode.open) ...[
+                OutlinedButton(
+                  onPressed: onEdit,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                  ),
+                  child: const Text('Edit'),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: onBill,
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                  ),
+                  child: const Text('Bill'),
+                ),
+              ] else ...[
+                OutlinedButton(
+                  onPressed: onReprint,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(36, 36),
+                    padding: EdgeInsets.zero,
+                  ),
+                  child: const Icon(Icons.print_outlined, size: 16),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: onMarkPaid,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.success,
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                  ),
+                  child: const Text('Mark paid'),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MoneyRow extends StatelessWidget {
+  const _MoneyRow({
+    required this.label,
+    required this.cents,
+    required this.currency,
+  });
+
+  final String label;
+  final int cents;
+  final String currency;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 13,
+                color: AppColors.textMuted,
+              ),
+            ),
+          ),
+          MoneyText(cents, currency: currency, fontSize: 13, fontWeight: FontWeight.w400, color: AppColors.textMuted),
+        ],
       ),
     );
   }
