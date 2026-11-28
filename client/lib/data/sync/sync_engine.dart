@@ -6,6 +6,7 @@ import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../../domain/models/models.dart';
+import '../../domain/outbox_policy.dart';
 import '../api/api_client.dart';
 import '../local_db/local_db.dart';
 
@@ -311,7 +312,7 @@ class SyncEngine {
     final id = decoded['id'] as String?;
     final status = decoded['status'] as String?;
     if (id == null || id.isEmpty) return;
-    if (status == 'synced' || status == 'already_synced') {
+    if (isSuccessfulSyncAck(status)) {
       await db.markOutboxSynced(id);
       final orderJson = decoded['order'];
       if (orderJson is Map) {
@@ -418,11 +419,11 @@ class SyncEngine {
           _inFlight.remove(row.id);
         } catch (e) {
           _inFlight.remove(row.id);
-          final permanent = e is ApiException
-              ? e.isPermanent
-              : '$e'.toLowerCase().contains('already occupied');
           final nextRetry = row.retryCount + 1;
-          final failNow = permanent || nextRetry >= 10;
+          final failNow = shouldFailOutboxPermanently(
+            nextRetryCount: nextRetry,
+            isPermanentError: isPermanentSyncError(e),
+          );
           await db.markOutboxAttempt(row.id, failedPermanently: failNow);
           if (failNow && row.entityType == 'order') {
             try {

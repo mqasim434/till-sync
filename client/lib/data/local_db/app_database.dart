@@ -159,6 +159,9 @@ class RecipeLines extends Table {
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
 
+  /// In-memory DB for unit tests (no path_provider / disk).
+  AppDatabase.forTesting(QueryExecutor e) : super(e);
+
   @override
   int get schemaVersion => 14;
 

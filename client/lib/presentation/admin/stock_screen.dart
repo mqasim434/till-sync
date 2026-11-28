@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../data/api/api_client.dart';
+import '../../domain/ingredient_qty.dart';
 import '../../domain/models/models.dart';
 import '../../domain/validation_limits.dart';
 import '../../providers.dart';
@@ -33,10 +34,14 @@ class _StockScreenState extends ConsumerState<StockScreen> {
   Future<void> _editIngredient([Ingredient? existing]) async {
     final name = TextEditingController(text: existing?.name ?? '');
     final stock = TextEditingController(
-      text: existing == null ? '0' : _qtyFieldValue(existing.stockQty, existing.unit),
+      text: existing == null
+          ? '0'
+          : formatIngredientFieldValue(existing.stockQty, existing.unit),
     );
     final low = TextEditingController(
-      text: existing == null ? '0' : _qtyFieldValue(existing.lowStockQty, existing.unit),
+      text: existing == null
+          ? '0'
+          : formatIngredientFieldValue(existing.lowStockQty, existing.unit),
     );
     var unit = existing?.unit ?? IngredientUnit.g;
     final ok = await showDialog<bool>(
@@ -119,8 +124,8 @@ class _StockScreenState extends ConsumerState<StockScreen> {
         if (existing == null) 'id': const Uuid().v4(),
         'name': trimmed,
         'unit': unit.apiName,
-        'stock_qty': _parseDisplayToBase(stock.text, unit),
-        'low_stock_qty': _parseDisplayToBase(low.text, unit),
+        'stock_qty': parseIngredientDisplayToBase(stock.text, unit),
+        'low_stock_qty': parseIngredientDisplayToBase(low.text, unit),
         'active': true,
       };
       final saved = await ref.read(apiClientProvider).upsertIngredient(body);
@@ -184,7 +189,7 @@ class _StockScreenState extends ConsumerState<StockScreen> {
       ),
     );
     if (ok != true || !mounted) return;
-    final delta = _parseDisplayToBase(qty.text, ingredient.unit);
+    final delta = parseIngredientDisplayToBase(qty.text, ingredient.unit);
     if (delta <= 0) return;
     setState(() => _saving = true);
     try {
@@ -206,7 +211,9 @@ class _StockScreenState extends ConsumerState<StockScreen> {
   }
 
   Future<void> _setQty(Ingredient ingredient) async {
-    final qty = TextEditingController(text: _qtyFieldValue(ingredient.stockQty, ingredient.unit));
+    final qty = TextEditingController(
+      text: formatIngredientFieldValue(ingredient.stockQty, ingredient.unit),
+    );
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -231,7 +238,7 @@ class _StockScreenState extends ConsumerState<StockScreen> {
       ),
     );
     if (ok != true || !mounted) return;
-    final stockQty = _parseDisplayToBase(qty.text, ingredient.unit);
+    final stockQty = parseIngredientDisplayToBase(qty.text, ingredient.unit);
     setState(() => _saving = true);
     try {
       final saved = await ref.read(apiClientProvider).setIngredientQty(
@@ -249,18 +256,6 @@ class _StockScreenState extends ConsumerState<StockScreen> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
-  }
-
-  static String _qtyFieldValue(double base, IngredientUnit unit) {
-    final display = unit == IngredientUnit.pcs ? base : base / 1000;
-    if (display == display.roundToDouble()) return '${display.round()}';
-    return display.toStringAsFixed(unit == IngredientUnit.pcs ? 1 : 3);
-  }
-
-  static double _parseDisplayToBase(String raw, IngredientUnit unit) {
-    final v = double.tryParse(raw.trim()) ?? 0;
-    if (unit == IngredientUnit.pcs) return v;
-    return v * 1000; // kg → g, L → ml
   }
 
   @override
