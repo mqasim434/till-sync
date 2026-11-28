@@ -262,27 +262,44 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
       ref.read(cartProvider.notifier).add(product);
       return;
     }
-    final chosen = await showModalBottomSheet<ProductVariant>(
+    final currency = ref.read(currencyProvider);
+    final chosen = await showDialog<ProductVariant>(
       context: context,
       builder: (context) {
-        final currency = ref.read(currencyProvider);
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text('Choose a variant', style: Theme.of(context).textTheme.titleMedium),
+        return AlertDialog(
+          title: Text(product.name),
+          content: SizedBox(
+            width: 360,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Choose a variant',
+                    style: TextStyle(color: TillColors.muted, fontSize: 13),
+                  ),
+                  const SizedBox(height: 8),
+                  for (final v in product.variants)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(v.name),
+                      trailing: Text(
+                        Money.format(v.priceCents, currency),
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      onTap: () => Navigator.pop(context, v),
+                    ),
+                ],
               ),
-              for (final v in product.variants)
-                ListTile(
-                  title: Text(v.name),
-                  trailing: Text(Money.format(v.priceCents, currency)),
-                  onTap: () => Navigator.pop(context, v),
-                ),
-              const SizedBox(height: 8),
-            ],
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+          ],
         );
       },
     );
