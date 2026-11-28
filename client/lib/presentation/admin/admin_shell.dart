@@ -3,11 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/models.dart';
 import '../../providers.dart';
-import '../../theme/app_theme.dart';
-import '../shared_widgets/admin_sidebar.dart';
-import '../shared_widgets/app_logo.dart';
+import '../../ui/widgets/app_shell.dart';
 import '../shared_widgets/menu_order_builder.dart';
-import '../shared_widgets/top_bar.dart';
 import 'analytics_screen.dart';
 import 'daily_report_screen.dart';
 import 'halls_tables_screen.dart';
@@ -33,7 +30,6 @@ class _AdminShellState extends ConsumerState<AdminShell> {
   Widget build(BuildContext context) {
     final section = ref.watch(adminSectionProvider);
     final session = ref.watch(sessionProvider);
-    final wide = MediaQuery.sizeOf(context).width >= 980;
 
     Widget body;
     String? hint;
@@ -43,10 +39,10 @@ class _AdminShellState extends ConsumerState<AdminShell> {
       case AdminSection.menu:
         body = const MenuOrderBuilder(title: 'Menu POS');
       case AdminSection.products:
-        hint = 'Search products...';
+        hint = 'Search products…';
         body = ProductsScreen(query: _search);
       case AdminSection.orders:
-        hint = 'Search orders...';
+        hint = 'Search orders…';
         body = OrdersScreen(query: _search);
       case AdminSection.sales:
         body = const SalesScreen();
@@ -61,66 +57,21 @@ class _AdminShellState extends ConsumerState<AdminShell> {
       case AdminSection.tables:
         body = const HallsTablesScreen();
       case AdminSection.settings:
-        hint = 'Search settings...';
+        hint = 'Search settings…';
         body = SettingsScreen(query: _search);
     }
 
-    final content = Column(
-      children: [
-        AdminTopBar(
-          searchHint: hint,
-          onSearch: hint == null ? null : (v) => setState(() => _search = v),
-        ),
-        Expanded(child: body),
-      ],
-    );
-
-    return Scaffold(
-      backgroundColor: TillColors.canvas,
-      drawer: wide
-          ? null
-          : Drawer(
-              backgroundColor: TillColors.sidebar,
-              child: AdminSidebar(
-                section: section,
-                userName: session.name ?? 'Admin User',
-                onSelect: (s) {
-                  ref.read(adminSectionProvider.notifier).state = s;
-                  Navigator.pop(context);
-                },
-                onLogout: () => ref.read(sessionProvider.notifier).logout(),
-              ),
-            ),
-      appBar: wide
-          ? null
-          : AppBar(
-              title: const Row(
-                children: [
-                  AppLogo.header(),
-                  SizedBox(width: 10),
-                  Text('Admin'),
-                ],
-              ),
-              actions: const [
-                Padding(
-                  padding: EdgeInsets.only(right: 12),
-                  child: SizedBox.shrink(),
-                ),
-              ],
-            ),
-      body: Row(
-        children: [
-          if (wide)
-            AdminSidebar(
-              section: section,
-              userName: session.name ?? 'Admin User',
-              onSelect: (s) =>
-                  ref.read(adminSectionProvider.notifier).state = s,
-              onLogout: () => ref.read(sessionProvider.notifier).logout(),
-            ),
-          Expanded(child: content),
-        ],
-      ),
+    return AppShell(
+      section: section,
+      userName: session.name ?? 'Admin',
+      searchHint: hint ?? 'Search orders, products, tables…',
+      onSearch: hint == null ? null : (v) => setState(() => _search = v),
+      onSelect: (s) {
+        setState(() => _search = '');
+        ref.read(adminSectionProvider.notifier).state = s;
+      },
+      onLogout: () => ref.read(sessionProvider.notifier).logout(),
+      body: body,
     );
   }
 }
