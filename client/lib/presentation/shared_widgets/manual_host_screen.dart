@@ -6,14 +6,18 @@ import '../../data/api/discovery_service.dart';
 import '../../device.dart';
 import '../../domain/models/models.dart';
 import '../../providers.dart';
-import '../../theme/app_theme.dart';
-import 'app_logo.dart';
+import '../../ui/theme/app_colors.dart';
 import 'host_qr_scan_screen.dart';
 
 class ManualHostScreen extends ConsumerStatefulWidget {
-  const ManualHostScreen({super.key, this.onConnected});
+  const ManualHostScreen({
+    super.key,
+    this.onConnected,
+    this.onSearchAgain,
+  });
 
   final VoidCallback? onConnected;
+  final VoidCallback? onSearchAgain;
 
   @override
   ConsumerState<ManualHostScreen> createState() => _ManualHostScreenState();
@@ -78,6 +82,10 @@ class _ManualHostScreenState extends ConsumerState<ManualHostScreen> {
 
   Future<void> _autoDiscover() async {
     if (_busy) return;
+    if (widget.onSearchAgain != null) {
+      widget.onSearchAgain!();
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -99,93 +107,150 @@ class _ManualHostScreenState extends ConsumerState<ManualHostScreen> {
     }
   }
 
+  ButtonStyle get _outline => OutlinedButton.styleFrom(
+        minimumSize: const Size(0, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        side: const BorderSide(color: AppColors.borderStrong),
+        foregroundColor: AppColors.text,
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      );
+
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Center(child: AppLogo(size: 88, heroTag: 'app-logo')),
-        const SizedBox(height: 16),
         const Text(
-          'Connect to host',
-          style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+          'Connect to your counter',
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 24,
+            fontWeight: FontWeight.w700,
+            color: AppColors.text,
+          ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         Text(
           isWaiterDevice
-              ? 'The app finds the counter PC automatically when the IP changes. '
-                  'Scan the pairing QR only for first setup, or if auto-connect fails.'
+              ? 'This device needs to pair once with the TillSync host on the counter PC. It works without internet, on the same Wi-Fi.'
               : 'Auto-discovery did not find a TillSync host. Try again, or type the counter PC IP.',
-          style: const TextStyle(color: TillColors.muted, height: 1.4),
-        ),
-        const SizedBox(height: 16),
-        OutlinedButton.icon(
-          onPressed: _busy ? null : _autoDiscover,
-          icon: const Icon(Icons.wifi_find, size: 20),
-          label: const Text('Find host on Wi‑Fi'),
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size.fromHeight(48),
+          style: const TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 14,
+            color: AppColors.textSubtle,
+            height: 1.4,
           ),
         ),
-        if (isWaiterDevice) ...[
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: _busy ? null : _scanQr,
-            icon: const Icon(Icons.qr_code_scanner, size: 20),
-            label: const Text('Scan host QR (last resort)'),
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size.fromHeight(48),
-            ),
-          ),
-        ],
-        const SizedBox(height: 16),
+        const SizedBox(height: 22),
         const Row(
           children: [
-            Expanded(child: Divider()),
+            Expanded(child: Divider(color: AppColors.border)),
             Padding(
               padding: EdgeInsets.symmetric(horizontal: 12),
-              child: Text('or enter manually', style: TextStyle(color: TillColors.muted)),
+              child: Text(
+                'Not listed? Connect manually',
+                style: TextStyle(fontFamily: 'Inter', fontSize: 12, color: AppColors.textSubtle),
+              ),
             ),
-            Expanded(child: Divider()),
+            Expanded(child: Divider(color: AppColors.border)),
           ],
         ),
         const SizedBox(height: 16),
-        TextField(
-          controller: _controller,
-          enabled: !_busy,
-          keyboardType: TextInputType.url,
-          inputFormatters: [
-            FilteringTextInputFormatter.allow(RegExp(r'[0-9a-zA-Z.:/_?=&\-]')),
-          ],
-          decoration: const InputDecoration(
-            hintText: '192.168.1.20 or 192.168.1.20:3000',
-            prefixIcon: Icon(Icons.lan_outlined),
+        const Text(
+          'Host address',
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: AppColors.textMuted,
           ),
-          onSubmitted: (_) => _connect(),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _controller,
+                enabled: !_busy,
+                keyboardType: TextInputType.url,
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'[0-9a-zA-Z.:/_?=&\-]')),
+                ],
+                decoration: InputDecoration(
+                  hintText: '192.168.1.20 or 192.168.1.20:3000',
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: AppColors.borderStrong),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: AppColors.primary, width: 2),
+                  ),
+                ),
+                style: const TextStyle(fontFamily: 'Inter', fontSize: 14),
+                onSubmitted: (_) => _connect(),
+              ),
+            ),
+            const SizedBox(width: 10),
+            OutlinedButton(
+              onPressed: _busy ? null : () => _connect(),
+              style: _outline.copyWith(
+                minimumSize: const WidgetStatePropertyAll(Size(0, 44)),
+              ),
+              child: _busy
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text(
+                      'Connect',
+                      style: TextStyle(fontFamily: 'Inter', fontSize: 14, fontWeight: FontWeight.w600),
+                    ),
+            ),
+          ],
         ),
         if (_error != null) ...[
           const SizedBox(height: 12),
           Text(
             _error!,
             style: const TextStyle(
-              color: TillColors.danger,
+              fontFamily: 'Inter',
+              color: AppColors.danger,
               fontWeight: FontWeight.w600,
             ),
           ),
         ],
-        const SizedBox(height: 20),
-        FilledButton(
-          onPressed: _busy ? null : () => _connect(),
-          child: _busy
-              ? const SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.4,
-                    color: Colors.white,
-                  ),
-                )
-              : const Text('Connect'),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _busy ? null : _autoDiscover,
+                icon: const Icon(Icons.wifi_find, size: 18),
+                label: const Text('Search again'),
+                style: _outline,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _busy ? null : _scanQr,
+                icon: const Icon(Icons.qr_code_scanner, size: 18),
+                label: const Text('Scan host QR'),
+                style: _outline,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        const Text(
+          'Find the QR in Settings › Network and pairing on the counter PC. On the counter PC itself, the host starts automatically.',
+          style: TextStyle(fontFamily: 'Inter', fontSize: 12, color: AppColors.textSubtle),
         ),
       ],
     );
