@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/models.dart';
+import '../../domain/pin_auth.dart';
 import '../../domain/validation_limits.dart';
 import '../../providers.dart';
 import '../../ui/theme/app_colors.dart';
@@ -57,10 +58,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
     }
   }
 
-  bool _validPin(String pin) =>
-      pin.length >= ValidationLimits.pinMin &&
-      pin.length <= ValidationLimits.pinMax &&
-      RegExp(r'^\d+$').hasMatch(pin);
+  bool _validPin(String pin) => isValidPin(pin);
 
   Future<void> _createWaiter() async {
     final n = _name.text.trim();

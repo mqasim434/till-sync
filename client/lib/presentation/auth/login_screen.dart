@@ -1,4 +1,3 @@
-import 'package:bcrypt/bcrypt.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../device.dart';
 import '../../domain/models/models.dart';
+import '../../domain/pin_auth.dart';
 import '../../domain/validation_limits.dart';
 import '../../providers.dart';
 import '../../ui/theme/app_colors.dart';
@@ -74,7 +74,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     required String name,
     required UserRole role,
   }) async {
-    if (isWaiterDevice && role == UserRole.admin) {
+    if (!adminAllowedOnDevice(
+      isWaiterDevice: isWaiterDevice,
+      isAdmin: role == UserRole.admin,
+    )) {
       throw const _AdminOnWaiterDevice();
     }
     await ref.read(sessionProvider.notifier).login(
@@ -86,7 +89,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   Future<void> _submit() async {
     if (_busy) return;
-    if (_pin.length < ValidationLimits.pinMin || _pin.length > ValidationLimits.pinMax) {
+    if (!isValidPin(_pin)) {
       setState(() => _error = 'Enter a ${ValidationLimits.pinMin}–${ValidationLimits.pinMax} digit PIN.');
       return;
     }
@@ -157,8 +160,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   Future<bool> _tryOffline() async {
     final local = await ref.read(localDbProvider).findUserByName(_name.text.trim());
-    if (local == null || !local.active || local.pinHash == null) return false;
-    final ok = BCrypt.checkpw(_pin, local.pinHash!);
+    if (local == null) return false;
+    final ok = verifyCachedPin(
+      pin: _pin,
+      pinHash: local.pinHash,
+      active: local.active,
+    );
     if (!ok) return false;
     await _startSession(
       userId: local.id,
