@@ -8,10 +8,13 @@ import '../../data/api/api_client.dart';
 import '../../data/biometrics/fingerprint_scanner.dart';
 import '../../domain/models/models.dart';
 import '../../providers.dart';
-import '../../theme/app_theme.dart';
+import '../../ui/theme/app_colors.dart';
+import '../../ui/widgets/page_header.dart';
 
 class StaffManagementScreen extends ConsumerStatefulWidget {
-  const StaffManagementScreen({super.key});
+  const StaffManagementScreen({super.key, this.query = ''});
+
+  final String query;
 
   @override
   ConsumerState<StaffManagementScreen> createState() => _StaffManagementScreenState();
@@ -29,9 +32,11 @@ class _StaffManagementScreenState extends ConsumerState<StaffManagementScreen>
   DateTimeRange? _progressRange;
   Employee? _progressEmployee;
   AttendanceSummary? _progressSummary;
+  String? _lastPunchLabel;
 
   static final _ymd = DateFormat('yyyy-MM-dd');
-  static final _dayLabel = DateFormat('EEE, d MMM yyyy');
+  static final _dayLabel = DateFormat('EEE d MMM');
+  static final _dayLabelLong = DateFormat('EEE, d MMM yyyy');
   static final _time = DateFormat('h:mm a');
 
   @override
@@ -327,9 +332,14 @@ class _StaffManagementScreenState extends ConsumerState<StaffManagementScreen>
       final record = await ref.read(apiClientProvider).punchAttendance(template: template);
       await _loadAttendanceDay();
       if (!mounted) return;
-      final action = record.isCheckedOut ? 'Checked out' : 'Checked in';
+      final action = record.isCheckedOut ? 'out' : 'in';
+      final when = DateTime.tryParse(record.checkOutAt ?? record.checkInAt ?? '')?.toLocal();
+      setState(() {
+        _lastPunchLabel =
+            '${record.employeeName} · $action at ${when == null ? 'now' : _time.format(when)}';
+      });
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$action · ${record.employeeName}')),
+        SnackBar(content: Text('${record.isCheckedOut ? 'Checked out' : 'Checked in'} · ${record.employeeName}')),
       );
     } catch (e) {
       if (!mounted) return;
@@ -435,8 +445,8 @@ class _StaffManagementScreenState extends ConsumerState<StaffManagementScreen>
               _kv('Gross pay', Money.format(slip.grossCents, currency), emphasis: true),
               const SizedBox(height: 8),
               Text(
-                'Generated ${_dayLabel.format(DateTime.tryParse(slip.generatedAt)?.toLocal() ?? DateTime.now())}',
-                style: const TextStyle(color: TillColors.muted, fontSize: 12),
+                'Generated ${_dayLabelLong.format(DateTime.tryParse(slip.generatedAt)?.toLocal() ?? DateTime.now())}',
+                style: const TextStyle(color: AppColors.textSubtle, fontSize: 12),
               ),
             ],
           ),
@@ -453,51 +463,105 @@ class _StaffManagementScreenState extends ConsumerState<StaffManagementScreen>
       padding: const EdgeInsets.only(bottom: 6),
       child: Row(
         children: [
-          Expanded(child: Text(k, style: TextStyle(color: TillColors.muted, fontWeight: emphasis ? FontWeight.w700 : FontWeight.w500))),
+          Expanded(child: Text(k, style: TextStyle(color: AppColors.textSubtle, fontWeight: emphasis ? FontWeight.w700 : FontWeight.w500))),
           Text(v, style: TextStyle(fontWeight: emphasis ? FontWeight.w800 : FontWeight.w600, fontSize: emphasis ? 18 : 14)),
         ],
       ),
     );
   }
 
+  List<Employee> get _filteredEmployees {
+    final q = widget.query.trim().toLowerCase();
+    if (q.isEmpty) return _employees;
+    return _employees
+        .where(
+          (e) =>
+              e.name.toLowerCase().contains(q) ||
+              (e.jobTitle ?? '').toLowerCase().contains(q) ||
+              (e.phone ?? '').toLowerCase().contains(q),
+        )
+        .toList();
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text('Staff Management', style: TextStyle(fontSize: 36, fontWeight: FontWeight.w700, letterSpacing: -0.72)),
-          const SizedBox(height: 12),
-          TabBar(
-            controller: _tabs,
-            labelColor: TillColors.primary,
-            unselectedLabelColor: TillColors.muted,
-            indicatorColor: TillColors.primary,
-            tabs: const [
-              Tab(text: 'Staff'),
-              Tab(text: 'Attendance'),
-              Tab(text: 'Progress & payroll'),
-            ],
-          ),
-          const SizedBox(height: 16),
-          if (_loading)
-            const Expanded(child: Center(child: CircularProgressIndicator()))
-          else if (_error != null)
-            Expanded(
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
+    final empCount = _filteredEmployees.length;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        PageHeader(
+          title: 'Staff',
+          subtitle: 'Employees, fingerprint attendance and salary slips.',
+          actions: [
+            FilledButton(
+              onPressed: () => _editEmployee(),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 40),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                backgroundColor: AppColors.primary,
+                foregroundColor: AppColors.surface,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              child: const Text(
+                '+ Add employee',
+                style: TextStyle(fontFamily: 'Inter', fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: AnimatedBuilder(
+            animation: _tabs,
+            builder: (context, _) {
+              return DecoratedBox(
+                decoration: const BoxDecoration(
+                  border: Border(bottom: BorderSide(color: AppColors.border)),
+                ),
+                child: Row(
                   children: [
-                    Text(_error!, style: const TextStyle(color: TillColors.muted)),
-                    const SizedBox(height: 12),
-                    FilledButton(onPressed: _reloadAll, child: const Text('Retry')),
+                    _StaffTabBtn(
+                      label: 'Employees · $empCount',
+                      selected: _tabs.index == 0,
+                      onTap: () => _tabs.animateTo(0),
+                    ),
+                    _StaffTabBtn(
+                      label: 'Attendance',
+                      selected: _tabs.index == 1,
+                      onTap: () => _tabs.animateTo(1),
+                    ),
+                    _StaffTabBtn(
+                      label: 'Progress and payroll',
+                      selected: _tabs.index == 2,
+                      onTap: () => _tabs.animateTo(2),
+                    ),
                   ],
                 ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 16),
+        if (_loading)
+          const Expanded(child: Center(child: CircularProgressIndicator()))
+        else if (_error != null)
+          Expanded(
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(_error!, style: const TextStyle(fontFamily: 'Inter', color: AppColors.textSubtle)),
+                  const SizedBox(height: 12),
+                  FilledButton(onPressed: _reloadAll, child: const Text('Retry')),
+                ],
               ),
-            )
-          else
-            Expanded(
+            ),
+          )
+        else
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
               child: TabBarView(
                 controller: _tabs,
                 children: [
@@ -507,229 +571,378 @@ class _StaffManagementScreenState extends ConsumerState<StaffManagementScreen>
                 ],
               ),
             ),
-        ],
-      ),
+          ),
+      ],
     );
   }
 
   Widget _staffTab() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            const Expanded(
-              child: Text('Directory', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-            ),
-            FilledButton.icon(
-              onPressed: () => _editEmployee(),
-              icon: const Icon(Icons.person_add_alt_1),
-              label: const Text('Add staff'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Expanded(
-          child: Card(
-            clipBehavior: Clip.antiAlias,
-            child: _employees.isEmpty
-                ? const Center(child: Text('No staff yet. Add your first team member.', style: TextStyle(color: TillColors.muted)))
-                : ListView.separated(
-                    itemCount: _employees.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
-                    itemBuilder: (context, i) {
-                      final e = _employees[i];
-                      return ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: TillColors.primary.withValues(alpha: 0.12),
+    final employees = _filteredEmployees;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: employees.isEmpty
+            ? const Center(
+                child: Text(
+                  'No staff yet. Add your first team member.',
+                  style: TextStyle(fontFamily: 'Inter', color: AppColors.textSubtle),
+                ),
+              )
+            : ListView.separated(
+                itemCount: employees.length,
+                separatorBuilder: (_, __) => const Divider(height: 1, color: AppColors.border),
+                itemBuilder: (context, i) {
+                  final e = employees[i];
+                  return ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                    leading: CircleAvatar(
+                      backgroundColor: AppColors.primaryTint,
+                      child: Text(
+                        e.name.isNotEmpty ? e.name.characters.first.toUpperCase() : '?',
+                        style: const TextStyle(
+                          fontFamily: 'Inter',
+                          color: AppColors.primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    title: Text(
+                      e.name,
+                      style: const TextStyle(fontFamily: 'Inter', fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: Text(
+                      [
+                        if (e.jobTitle?.isNotEmpty == true) e.jobTitle!,
+                        if (e.phone?.isNotEmpty == true) e.phone!,
+                        'Joined ${e.joiningDate}',
+                      ].join(' · '),
+                      style: const TextStyle(fontFamily: 'Inter', color: AppColors.textSubtle, fontSize: 13),
+                    ),
+                    trailing: Wrap(
+                      spacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: e.fingerprintEnrolled ? AppColors.successBg : AppColors.neutralBadgeBg,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
                           child: Text(
-                            e.name.isNotEmpty ? e.name.characters.first.toUpperCase() : '?',
-                            style: const TextStyle(color: TillColors.primary, fontWeight: FontWeight.w800),
+                            e.fingerprintEnrolled ? 'Fingerprint' : 'No fingerprint',
+                            style: TextStyle(
+                              fontFamily: 'Inter',
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: e.fingerprintEnrolled ? AppColors.successText : AppColors.neutralBadgeText,
+                            ),
                           ),
                         ),
-                        title: Text(e.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                        subtitle: Text(
-                          [
-                            if (e.jobTitle?.isNotEmpty == true) e.jobTitle!,
-                            if (e.phone?.isNotEmpty == true) e.phone!,
-                            'Joined ${e.joiningDate}',
-                          ].join(' · '),
+                        if (!e.active)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: AppColors.dangerBg,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: const Text(
+                              'Inactive',
+                              style: TextStyle(
+                                fontFamily: 'Inter',
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.dangerText,
+                              ),
+                            ),
+                          ),
+                        IconButton(
+                          tooltip: e.fingerprintEnrolled ? 'Re-enroll fingerprint' : 'Enroll fingerprint',
+                          onPressed: () => _enrollFingerprint(e),
+                          icon: const Icon(Icons.fingerprint, color: AppColors.textMuted),
                         ),
-                        trailing: Wrap(
-                          spacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Chip(
-                              label: Text(e.fingerprintEnrolled ? 'Fingerprint' : 'No fingerprint'),
-                              avatar: Icon(
-                                e.fingerprintEnrolled ? Icons.fingerprint : Icons.fingerprint_outlined,
-                                size: 16,
-                              ),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            if (!e.active)
-                              const Chip(
-                                label: Text('Inactive'),
-                                visualDensity: VisualDensity.compact,
-                              ),
-                            IconButton(
-                              tooltip: e.fingerprintEnrolled ? 'Re-enroll fingerprint' : 'Enroll fingerprint',
-                              onPressed: () => _enrollFingerprint(e),
-                              icon: const Icon(Icons.fingerprint),
-                            ),
-                            if (e.fingerprintEnrolled)
-                              IconButton(
-                                tooltip: 'Remove fingerprint',
-                                onPressed: () => _clearFingerprint(e),
-                                icon: const Icon(Icons.link_off),
-                              ),
-                            IconButton(
-                              tooltip: 'Edit',
-                              onPressed: () => _editEmployee(e),
-                              icon: const Icon(Icons.edit_outlined),
-                            ),
-                          ],
+                        if (e.fingerprintEnrolled)
+                          IconButton(
+                            tooltip: 'Remove fingerprint',
+                            onPressed: () => _clearFingerprint(e),
+                            icon: const Icon(Icons.link_off, color: AppColors.textMuted),
+                          ),
+                        IconButton(
+                          tooltip: 'Edit',
+                          onPressed: () => _editEmployee(e),
+                          icon: const Icon(Icons.edit_outlined, color: AppColors.textMuted),
                         ),
-                      );
-                    },
-                  ),
-          ),
-        ),
-      ],
+                      ],
+                    ),
+                  );
+                },
+              ),
+      ),
     );
   }
 
   Widget _attendanceTab() {
     final byEmployee = {for (final a in _attendance) a.employeeId: a};
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
+    final active = _filteredEmployees.where((x) => x.active).toList();
+    final present = active.where((e) {
+      final d = byEmployee[e.id];
+      return d != null && d.isCheckedIn;
+    }).length;
+    final notIn = active.length - present;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final punch = _PunchCard(
+          lastPunchLabel: _lastPunchLabel,
+          onScan: _punchScan,
+        );
+        final roster = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            IconButton(
-              onPressed: () {
-                setState(() => _day = _day.subtract(const Duration(days: 1)));
-                _loadAttendanceDay();
-              },
-              icon: const Icon(Icons.chevron_left),
-            ),
-            Expanded(
-              child: Text(
-                _day == _today ? 'Today · ${_dayLabel.format(_day)}' : _dayLabel.format(_day),
-                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
-                textAlign: TextAlign.center,
-              ),
-            ),
-            IconButton(
-              onPressed: _day.isBefore(_today)
-                  ? () {
-                      setState(() => _day = _day.add(const Duration(days: 1)));
-                      _loadAttendanceDay();
-                    }
-                  : null,
-              icon: const Icon(Icons.chevron_right),
-            ),
-            const SizedBox(width: 8),
-            FilledButton.icon(
-              onPressed: _punchScan,
-              icon: const Icon(Icons.fingerprint),
-              label: const Text('Scan in / out'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          'Morning scan = check-in · Evening scan = check-out. Hours are counted only after both.',
-          style: TextStyle(color: TillColors.muted, fontSize: 13),
-        ),
-        const SizedBox(height: 12),
-        Expanded(
-          child: Card(
-            clipBehavior: Clip.antiAlias,
-            child: ListView(
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                  child: Row(
-                    children: [
-                      Expanded(flex: 3, child: Text('Staff', style: TextStyle(color: TillColors.muted, fontWeight: FontWeight.w600))),
-                      Expanded(child: Text('In', style: TextStyle(color: TillColors.muted, fontWeight: FontWeight.w600))),
-                      Expanded(child: Text('Out', style: TextStyle(color: TillColors.muted, fontWeight: FontWeight.w600))),
-                      Expanded(child: Text('Hours', style: TextStyle(color: TillColors.muted, fontWeight: FontWeight.w600))),
-                      Expanded(child: Text('Status', style: TextStyle(color: TillColors.muted, fontWeight: FontWeight.w600))),
-                    ],
+                OutlinedButton(
+                  onPressed: () async {
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate: _day,
+                      firstDate: DateTime(2018),
+                      lastDate: _today,
+                    );
+                    if (picked == null) return;
+                    setState(() => _day = DateTime(picked.year, picked.month, picked.day));
+                    await _loadAttendanceDay();
+                  },
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 38),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    side: const BorderSide(color: AppColors.borderStrong),
+                    foregroundColor: AppColors.text,
+                    backgroundColor: AppColors.surface,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  child: Text(
+                    _day == _today ? 'Today · ${_dayLabel.format(_day)}' : _dayLabel.format(_day),
+                    style: const TextStyle(fontFamily: 'Inter', fontSize: 13, fontWeight: FontWeight.w600),
                   ),
                 ),
-                const Divider(height: 1),
-                for (final e in _employees.where((x) => x.active))
-                  _attendanceRow(e, byEmployee[e.id]),
-                if (_employees.where((x) => x.active).isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Center(child: Text('No active staff', style: TextStyle(color: TillColors.muted))),
-                  ),
+                IconButton(
+                  onPressed: () {
+                    setState(() => _day = _day.subtract(const Duration(days: 1)));
+                    _loadAttendanceDay();
+                  },
+                  icon: const Icon(Icons.chevron_left),
+                ),
+                IconButton(
+                  onPressed: _day.isBefore(_today)
+                      ? () {
+                          setState(() => _day = _day.add(const Duration(days: 1)));
+                          _loadAttendanceDay();
+                        }
+                      : null,
+                  icon: const Icon(Icons.chevron_right),
+                ),
+                _CountBadge(label: '$present present', bg: AppColors.successBg, fg: AppColors.successText),
+                _CountBadge(label: '$notIn not in yet', bg: AppColors.dangerBg, fg: AppColors.dangerText),
               ],
             ),
-          ),
-        ),
-      ],
+            const SizedBox(height: 12),
+            Expanded(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: active.isEmpty
+                      ? const Center(
+                          child: Text(
+                            'No active staff',
+                            style: TextStyle(fontFamily: 'Inter', color: AppColors.textSubtle),
+                          ),
+                        )
+                      : LayoutBuilder(
+                          builder: (context, c) {
+                            return SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: SizedBox(
+                                width: c.maxWidth < 600 ? 600 : c.maxWidth,
+                                child: Column(
+                                  children: [
+                                    Container(
+                                      color: AppColors.background,
+                                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                      child: const Row(
+                                        children: [
+                                          Expanded(flex: 3, child: Text('Employee', style: _th)),
+                                          Expanded(flex: 2, child: Text('Job', style: _th)),
+                                          Expanded(child: Text('In', style: _th)),
+                                          Expanded(child: Text('Out', style: _th)),
+                                          Expanded(child: Text('Hours', style: _th)),
+                                          Expanded(child: Text('Status', style: _th)),
+                                        ],
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: ListView.builder(
+                                        itemCount: active.length,
+                                        itemBuilder: (context, i) {
+                                          final e = active[i];
+                                          return _attendanceRow(e, byEmployee[e.id]);
+                                        },
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ),
+            ),
+          ],
+        );
+
+        if (constraints.maxWidth < 860) {
+          return Column(
+            children: [
+              punch,
+              const SizedBox(height: 16),
+              Expanded(child: roster),
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(width: 320, child: punch),
+            const SizedBox(width: 16),
+            Expanded(child: roster),
+          ],
+        );
+      },
     );
   }
 
   Widget _attendanceRow(Employee employee, AttendanceDay? day) {
-    String fmt(String? iso) {
-      if (iso == null || iso.isEmpty) return '—';
+    String fmt(String? iso, {String empty = 'Not yet'}) {
+      if (iso == null || iso.isEmpty) return empty;
       final dt = DateTime.tryParse(iso)?.toLocal();
-      return dt == null ? '—' : _time.format(dt);
+      return dt == null ? empty : _time.format(dt);
     }
 
-    final status = day == null
-        ? 'Absent'
+    final present = day != null && day.isCheckedIn;
+    final onShift = present && !day.isCheckedOut;
+    final statusLabel = !present
+        ? 'Not in'
         : day.isComplete
             ? 'Complete'
-            : day.isCheckedIn
-                ? 'On duty'
-                : 'Absent';
-    final color = status == 'Complete'
-        ? TillColors.success
-        : status == 'On duty'
-            ? TillColors.amber
-            : TillColors.muted;
+            : 'Present';
+    final statusBg = !present ? AppColors.dangerBg : AppColors.successBg;
+    final statusFg = !present ? AppColors.dangerText : AppColors.successText;
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+    final String hours;
+    if (day == null) {
+      hours = '0h';
+    } else if (onShift) {
+      hours = _liveHours(day.checkInAt!);
+    } else if (day.workedMinutes == 0) {
+      hours = '0h';
+    } else {
+      hours = day.hoursLabel;
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: AppColors.border)),
+      ),
       child: Row(
         children: [
           Expanded(
             flex: 3,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(employee.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                if (employee.jobTitle?.isNotEmpty == true)
-                  Text(employee.jobTitle!, style: const TextStyle(color: TillColors.muted, fontSize: 12)),
-              ],
+            child: Text(
+              employee.name,
+              style: const TextStyle(fontFamily: 'Inter', fontWeight: FontWeight.w600, fontSize: 14),
             ),
           ),
-          Expanded(child: Text(fmt(day?.checkInAt))),
-          Expanded(child: Text(fmt(day?.checkOutAt))),
-          Expanded(child: Text(day == null || day.workedMinutes == 0 ? '—' : day.hoursLabel)),
+          Expanded(
+            flex: 2,
+            child: Text(
+              employee.jobTitle?.isNotEmpty == true ? employee.jobTitle! : '—',
+              style: const TextStyle(fontFamily: 'Inter', fontSize: 14),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              fmt(day?.checkInAt),
+              style: TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 14,
+                color: present ? AppColors.text : AppColors.textSubtle,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              onShift ? 'On shift' : fmt(day?.checkOutAt),
+              style: TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 14,
+                color: onShift || !present ? AppColors.textSubtle : AppColors.text,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              hours,
+              style: const TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 14,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
           Expanded(
             child: Align(
               alignment: Alignment.centerLeft,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(20),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(color: statusBg, borderRadius: BorderRadius.circular(6)),
+                child: Text(
+                  statusLabel,
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: statusFg,
+                  ),
                 ),
-                child: Text(status, style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 12)),
               ),
             ),
           ),
         ],
       ),
     );
+  }
+
+  String _liveHours(String checkInIso) {
+    final start = DateTime.tryParse(checkInIso)?.toLocal();
+    if (start == null) return '0h';
+    final mins = DateTime.now().difference(start).inMinutes.clamp(0, 24 * 60);
+    final h = mins ~/ 60;
+    final m = mins % 60;
+    return '${h}h ${m}m';
   }
 
   Widget _progressTab() {
@@ -740,26 +953,40 @@ class _StaffManagementScreenState extends ConsumerState<StaffManagementScreen>
       children: [
         SizedBox(
           width: 280,
-          child: Card(
-            clipBehavior: Clip.antiAlias,
-            child: ListView(
-              children: [
-                const Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Text('Select staff', style: TextStyle(fontWeight: FontWeight.w700)),
-                ),
-                const Divider(height: 1),
-                for (final e in _employees)
-                  ListTile(
-                    selected: _progressEmployee?.id == e.id,
-                    title: Text(e.name),
-                    subtitle: Text(e.jobTitle ?? e.phone ?? ''),
-                    onTap: () {
-                      setState(() => _progressEmployee = e);
-                      _loadProgress();
-                    },
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: ListView(
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Text(
+                      'Select staff',
+                      style: TextStyle(fontFamily: 'Inter', fontWeight: FontWeight.w700),
+                    ),
                   ),
-              ],
+                  const Divider(height: 1, color: AppColors.border),
+                  for (final e in _filteredEmployees)
+                    ListTile(
+                      selected: _progressEmployee?.id == e.id,
+                      selectedTileColor: AppColors.primaryTint,
+                      title: Text(e.name, style: const TextStyle(fontFamily: 'Inter')),
+                      subtitle: Text(
+                        e.jobTitle ?? e.phone ?? '',
+                        style: const TextStyle(fontFamily: 'Inter', color: AppColors.textSubtle),
+                      ),
+                      onTap: () {
+                        setState(() => _progressEmployee = e);
+                        _loadProgress();
+                      },
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -786,7 +1013,7 @@ class _StaffManagementScreenState extends ConsumerState<StaffManagementScreen>
                               range == null
                                   ? ''
                                   : '${_ymd.format(range.start)} → ${_ymd.format(range.end)}',
-                              style: const TextStyle(color: TillColors.muted),
+                              style: const TextStyle(color: AppColors.textSubtle),
                             ),
                           ],
                         ),
@@ -851,32 +1078,46 @@ class _StaffManagementScreenState extends ConsumerState<StaffManagementScreen>
               ),
               const SizedBox(height: 12),
               Expanded(
-                child: Card(
-                  clipBehavior: Clip.antiAlias,
-                  child: _progressEmployee == null
-                      ? const Center(child: Text('Select staff to view progress', style: TextStyle(color: TillColors.muted)))
-                      : DefaultTabController(
-                          length: 2,
-                          child: Column(
-                            children: [
-                              const TabBar(
-                                labelColor: TillColors.primary,
-                                tabs: [
-                                  Tab(text: 'Attendance log'),
-                                  Tab(text: 'Salary slips'),
-                                ],
-                              ),
-                              Expanded(
-                                child: TabBarView(
-                                  children: [
-                                    _progressDaysList(),
-                                    _progressSlipsList(currency),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: _progressEmployee == null
+                        ? const Center(
+                            child: Text(
+                              'Select staff to view progress',
+                              style: TextStyle(fontFamily: 'Inter', color: AppColors.textSubtle),
+                            ),
+                          )
+                        : DefaultTabController(
+                            length: 2,
+                            child: Column(
+                              children: [
+                                const TabBar(
+                                  labelColor: AppColors.primary,
+                                  unselectedLabelColor: AppColors.textMuted,
+                                  indicatorColor: AppColors.primary,
+                                  tabs: [
+                                    Tab(text: 'Attendance log'),
+                                    Tab(text: 'Salary slips'),
                                   ],
                                 ),
-                              ),
-                            ],
+                                Expanded(
+                                  child: TabBarView(
+                                    children: [
+                                      _progressDaysList(),
+                                      _progressSlipsList(currency),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
+                  ),
                 ),
               ),
             ],
@@ -889,7 +1130,7 @@ class _StaffManagementScreenState extends ConsumerState<StaffManagementScreen>
   Widget _progressDaysList() {
     final days = _progressSummary?.days ?? const <AttendanceDay>[];
     if (days.isEmpty) {
-      return const Center(child: Text('No attendance in this range', style: TextStyle(color: TillColors.muted)));
+      return const Center(child: Text('No attendance in this range', style: TextStyle(color: AppColors.textSubtle)));
     }
     return ListView.separated(
       itemCount: days.length,
@@ -913,7 +1154,7 @@ class _StaffManagementScreenState extends ConsumerState<StaffManagementScreen>
   Widget _progressSlipsList(String currency) {
     final slips = _slips.where((s) => s.employeeId == _progressEmployee?.id).toList();
     if (slips.isEmpty) {
-      return const Center(child: Text('No salary slips yet', style: TextStyle(color: TillColors.muted)));
+      return const Center(child: Text('No salary slips yet', style: TextStyle(color: AppColors.textSubtle)));
     }
     return ListView.separated(
       itemCount: slips.length,
@@ -931,24 +1172,195 @@ class _StaffManagementScreenState extends ConsumerState<StaffManagementScreen>
   }
 
   Widget _stat(String label, String value, IconData icon) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          children: [
-            Icon(icon, color: TillColors.primary),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(label, style: const TextStyle(color: TillColors.muted, fontSize: 12, fontWeight: FontWeight.w600)),
-                  Text(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-                ],
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, color: AppColors.primary),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontFamily: 'Inter',
+                    color: AppColors.textSubtle,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Text(
+                  value,
+                  style: const TextStyle(fontFamily: 'Inter', fontSize: 20, fontWeight: FontWeight.w800),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+const _th = TextStyle(
+  fontFamily: 'Inter',
+  fontSize: 12,
+  fontWeight: FontWeight.w600,
+  color: AppColors.textSubtle,
+);
+
+class _StaffTabBtn extends StatelessWidget {
+  const _StaffTabBtn({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        height: 44,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(
+              color: selected ? AppColors.primary : Colors.transparent,
+              width: 2,
+            ),
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 14,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            color: selected ? AppColors.text : AppColors.textMuted,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CountBadge extends StatelessWidget {
+  const _CountBadge({required this.label, required this.bg, required this.fg});
+
+  final String label;
+  final Color bg;
+  final Color fg;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(6)),
+      child: Text(
+        label,
+        style: TextStyle(fontFamily: 'Inter', fontSize: 12, fontWeight: FontWeight.w600, color: fg),
+      ),
+    );
+  }
+}
+
+class _PunchCard extends StatelessWidget {
+  const _PunchCard({required this.lastPunchLabel, required this.onScan});
+
+  final String? lastPunchLabel;
+  final VoidCallback onScan;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: AppColors.ink,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        children: [
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: onScan,
+              customBorder: const CircleBorder(),
+              child: Container(
+                width: 112,
+                height: 112,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: AppColors.ink,
+                  border: Border.all(color: AppColors.textMuted.withValues(alpha: 0.45), width: 2),
+                ),
+                child: const Icon(Icons.fingerprint, size: 56, color: AppColors.primary),
               ),
             ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 14),
+          const Text(
+            'Place finger to punch',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontFamily: 'Inter',
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: AppColors.surface,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Tap to scan. The first scan of the day punches in, the next one punches out.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontFamily: 'Inter',
+              fontSize: 13,
+              color: AppColors.surface.withValues(alpha: 0.72),
+            ),
+          ),
+          const Spacer(),
+          Divider(color: AppColors.surface.withValues(alpha: 0.12)),
+          const SizedBox(height: 10),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Last punch',
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 13,
+                    color: AppColors.surface.withValues(alpha: 0.72),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  lastPunchLabel ?? 'No punch yet today',
+                  style: const TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.surface,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
