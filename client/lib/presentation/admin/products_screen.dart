@@ -8,8 +8,11 @@ import 'package:uuid/uuid.dart';
 import '../../domain/models/models.dart';
 import '../../domain/validation_limits.dart';
 import '../../providers.dart';
-import '../../theme/app_theme.dart';
+import '../../ui/theme/app_colors.dart';
+import '../../ui/widgets/page_header.dart';
 import '../shared_widgets/product_photo.dart';
+
+enum _AvailabilityFilter { all, available, hidden }
 
 class ProductsScreen extends ConsumerStatefulWidget {
   const ProductsScreen({super.key, this.query = ''});
@@ -22,181 +25,264 @@ class ProductsScreen extends ConsumerStatefulWidget {
 
 class _ProductsScreenState extends ConsumerState<ProductsScreen> {
   String? _category;
+  _AvailabilityFilter _availability = _AvailabilityFilter.all;
+
+  static const _lowStockThreshold = 15;
+
+  String _sizesLabel(Product p, String currency) {
+    if (p.variants.isEmpty) return Money.format(p.priceCents, currency);
+    return p.variants.map((v) {
+      final major = v.priceCents / 100.0;
+      final amt = major == major.roundToDouble()
+          ? major.round().toString()
+          : major.toStringAsFixed(2);
+      return '${v.name} $amt';
+    }).join(' · ');
+  }
+
+  Widget _stockCell(Product p) {
+    if (!p.trackQty) {
+      return const Text(
+        'Not tracked',
+        style: TextStyle(fontFamily: 'Inter', fontSize: 13, color: AppColors.textSubtle),
+      );
+    }
+    if (p.stockQty > 0 && p.stockQty < _lowStockThreshold) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: AppColors.warningBg,
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Text(
+          'Low · ${p.stockQty} left',
+          style: const TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: AppColors.warningText,
+          ),
+        ),
+      );
+    }
+    return Text(
+      '${p.stockQty} in stock',
+      style: TextStyle(
+        fontFamily: 'Inter',
+        fontSize: 13,
+        color: p.stockQty == 0 ? AppColors.textSubtle : AppColors.text,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final products = ref.watch(productsProvider).maybeWhen(data: (v) => v, orElse: () => <Product>[]);
     final managed = ref.watch(categoriesProvider).maybeWhen(data: (v) => v, orElse: () => <MenuCategory>[]);
     final currency = ref.watch(currencyProvider);
-    final categories = {
+    final categories = <String>{
       ...managed.map((c) => c.name),
       for (final p in products)
         if (p.category != null && p.category!.isNotEmpty) p.category!,
-    };
+    }.toList()
+      ..sort();
+
     final q = widget.query.toLowerCase();
-    final rows = products.where((p) {
-      final catOk = _category == null || (p.category ?? 'Other') == _category;
-      final textOk = q.isEmpty || p.name.toLowerCase().contains(q) || (p.category ?? '').toLowerCase().contains(q);
-      return catOk && textOk;
+    final searched = products.where((p) {
+      return q.isEmpty ||
+          p.name.toLowerCase().contains(q) ||
+          (p.category ?? '').toLowerCase().contains(q);
     }).toList();
 
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
+    final catCounts = <String, int>{};
+    for (final p in searched) {
+      final key = p.category?.isNotEmpty == true ? p.category! : 'Others';
+      catCounts[key] = (catCounts[key] ?? 0) + 1;
+    }
+
+    final rows = searched.where((p) {
+      final catKey = p.category?.isNotEmpty == true ? p.category! : 'Others';
+      final catOk = _category == null || catKey == _category;
+      final availOk = switch (_availability) {
+        _AvailabilityFilter.all => true,
+        _AvailabilityFilter.available => p.available,
+        _AvailabilityFilter.hidden => !p.available,
+      };
+      return catOk && availOk;
+    }).toList();
+
+    final uniqueCats = {
+      ...categories,
+      ...catCounts.keys,
+    }.toList()
+      ..sort();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        PageHeader(
+          title: 'Products',
+          subtitle:
+              '${products.length} product${products.length == 1 ? '' : 's'} in ${uniqueCats.length} categor${uniqueCats.length == 1 ? 'y' : 'ies'}. Hidden items disappear from Menu POS and tablets.',
+          actions: [
+            OutlinedButton(
+              onPressed: _manageCategories,
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(0, 40),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                side: const BorderSide(color: AppColors.borderStrong),
+                foregroundColor: AppColors.text,
+                backgroundColor: AppColors.surface,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              child: const Text(
+                'Manage categories',
+                style: TextStyle(fontFamily: 'Inter', fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+            ),
+            FilledButton(
+              onPressed: _addProduct,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 40),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                backgroundColor: AppColors.primary,
+                foregroundColor: AppColors.surface,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              child: const Text(
+                '+ Add product',
+                style: TextStyle(fontFamily: 'Inter', fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 0),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              Expanded(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
                   children: [
-                    Text('Products', style: TextStyle(fontSize: 36, fontWeight: FontWeight.w700, letterSpacing: -0.72)),
-                    SizedBox(height: 8),
-                    Text('Manage your inventory, pricing, and availability.', style: TextStyle(color: TillColors.muted, fontSize: 16)),
-                  ],
-                ),
-              ),
-              OutlinedButton.icon(
-                onPressed: _manageCategories,
-                icon: const Icon(Icons.category_outlined, size: 16),
-                label: const Text('Manage categories'),
-              ),
-              const SizedBox(width: 8),
-              FilledButton.icon(
-                onPressed: _addProduct,
-                icon: const Icon(Icons.add, size: 16),
-                label: const Text('Add product'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 8,
-            children: [
-              FilterChip(
-                label: const Text('All Categories'),
-                selected: _category == null,
-                onSelected: (_) => setState(() => _category = null),
-              ),
-              for (final c in categories)
-                FilterChip(
-                  label: Text(c),
-                  selected: _category == c,
-                  onSelected: (_) => setState(() => _category = c),
-                ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Expanded(
-            child: Card(
-              clipBehavior: Clip.antiAlias,
-              child: SingleChildScrollView(
-                child: DataTable(
-                  headingRowColor: WidgetStateProperty.all(TillColors.headerFill),
-                  columns: const [
-                    DataColumn(label: Text('NAME')),
-                    DataColumn(label: Text('CATEGORY')),
-                    DataColumn(label: Text('PRICE'), numeric: true),
-                    DataColumn(label: Text('STOCK'), numeric: true),
-                    DataColumn(label: Text('STATUS')),
-                    DataColumn(label: Text('ACTIONS')),
-                  ],
-                  rows: [
-                    for (final p in rows)
-                      DataRow(
-                        cells: [
-                          DataCell(
-                            Row(
-                              children: [
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(6),
-                                  child: SizedBox(width: 40, height: 40, child: ProductPhoto(product: p)),
-                                ),
-                                const SizedBox(width: 12),
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Text(p.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                                    if (p.variants.isNotEmpty)
-                                      Text(
-                                        '${p.variants.length} variant${p.variants.length == 1 ? '' : 's'}',
-                                        style: const TextStyle(color: TillColors.muted, fontSize: 12),
-                                      ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                          DataCell(
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                              decoration: BoxDecoration(color: const Color(0xFFE6E8EA), borderRadius: BorderRadius.circular(4)),
-                              child: Text(p.category ?? '—', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                            ),
-                          ),
-                          DataCell(
-                            Text(
-                              p.variants.isEmpty
-                                  ? Money.format(p.priceCents, currency)
-                                  : 'from ${Money.format(p.displayPriceCents, currency)}',
-                            ),
-                          ),
-                          DataCell(
-                            p.trackQty
-                                ? Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      if (p.stockQty > 0 && p.stockQty < 15)
-                                        const Padding(
-                                          padding: EdgeInsets.only(right: 6),
-                                          child: Icon(Icons.warning_amber_rounded, size: 16, color: TillColors.danger),
-                                        ),
-                                      Text(
-                                        '${p.stockQty}',
-                                        style: TextStyle(color: p.stockQty == 0 ? TillColors.muted : TillColors.text),
-                                      ),
-                                    ],
-                                  )
-                                : const Text('—', style: TextStyle(color: TillColors.muted)),
-                          ),
-                          DataCell(
-                            Switch(
-                              value: p.available,
-                              activeTrackColor: TillColors.primary,
-                              onChanged: (v) => _toggle(p, v),
-                            ),
-                          ),
-                          DataCell(
-                            PopupMenuButton<String>(
-                              icon: const Icon(Icons.more_vert),
-                              onSelected: (value) {
-                                if (value == 'edit') {
-                                  _edit(p);
-                                } else if (value == 'delete') {
-                                  _delete(p);
-                                }
-                              },
-                              itemBuilder: (context) => const [
-                                PopupMenuItem(value: 'edit', child: Text('Edit')),
-                                PopupMenuItem(
-                                  value: 'delete',
-                                  child: Text('Delete', style: TextStyle(color: TillColors.danger)),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
+                    _CategoryChip(
+                      label: 'All · ${searched.length}',
+                      selected: _category == null,
+                      onTap: () => setState(() => _category = null),
+                    ),
+                    for (final c in uniqueCats)
+                      _CategoryChip(
+                        label: '$c · ${catCounts[c] ?? 0}',
+                        selected: _category == c,
+                        onTap: () => setState(() => _category = c),
                       ),
                   ],
                 ),
               ),
+              const SizedBox(width: 12),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'Show',
+                    style: TextStyle(fontFamily: 'Inter', fontSize: 13, color: AppColors.textMuted),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    height: 36,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: AppColors.borderStrong),
+                    ),
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<_AvailabilityFilter>(
+                        value: _availability,
+                        style: const TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 13,
+                          color: AppColors.text,
+                        ),
+                        items: const [
+                          DropdownMenuItem(value: _AvailabilityFilter.all, child: Text('All statuses')),
+                          DropdownMenuItem(value: _AvailabilityFilter.available, child: Text('Available')),
+                          DropdownMenuItem(value: _AvailabilityFilter.hidden, child: Text('Hidden')),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setState(() => _availability = v);
+                        },
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: rows.isEmpty
+                    ? const Center(
+                        child: Text(
+                          'No products match',
+                          style: TextStyle(fontFamily: 'Inter', color: AppColors.textSubtle),
+                        ),
+                      )
+                    : LayoutBuilder(
+                        builder: (context, constraints) {
+                          return SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: SizedBox(
+                              width: constraints.maxWidth < 820 ? 820 : constraints.maxWidth,
+                              child: Column(
+                                children: [
+                                  const _ProductsTableHeader(),
+                                  Expanded(
+                                    child: ListView.builder(
+                                      itemCount: rows.length,
+                                      itemBuilder: (context, i) {
+                                        final p = rows[i];
+                                        return _ProductRow(
+                                          product: p,
+                                          sizesLabel: _sizesLabel(p, currency),
+                                          stock: _stockCell(p),
+                                          onToggle: (v) => _toggle(p, v),
+                                          onEdit: () => _edit(p),
+                                          onDelete: () => _delete(p),
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
             ),
           ),
-        ],
-      ),
+        ),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(24, 0, 24, 16),
+          child: Text(
+            'Tip: turn on stock tracking per product to get low-stock warnings on the Menu POS.',
+            style: TextStyle(fontFamily: 'Inter', fontSize: 12, color: AppColors.textSubtle),
+          ),
+        ),
+      ],
     );
   }
 
@@ -222,7 +308,7 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: TillColors.danger),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Delete'),
           ),
@@ -349,7 +435,7 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                   if (names.isEmpty)
                     const Text(
                       'Add a category first from Manage categories.',
-                      style: TextStyle(color: TillColors.muted, fontSize: 13),
+                      style: TextStyle(color: AppColors.textSubtle, fontSize: 13),
                     )
                   else
                     DropdownButtonFormField<String>(
@@ -402,7 +488,7 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                     ],
                   ),
                   if (variants.isEmpty)
-                    const Text('Optional sizes or options, each with its own price.', style: TextStyle(color: TillColors.muted, fontSize: 12)),
+                    const Text('Optional sizes or options, each with its own price.', style: TextStyle(color: AppColors.textSubtle, fontSize: 12)),
                   for (var i = 0; i < variants.length; i++)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
@@ -601,7 +687,7 @@ class _CategoriesDialogState extends ConsumerState<_CategoriesDialog> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: TillColors.danger),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Delete'),
           ),
@@ -651,7 +737,7 @@ class _CategoriesDialogState extends ConsumerState<_CategoriesDialog> {
               child: items.isEmpty
                   ? const Padding(
                       padding: EdgeInsets.symmetric(vertical: 24),
-                      child: Text('No categories yet', style: TextStyle(color: TillColors.muted)),
+                      child: Text('No categories yet', style: TextStyle(color: AppColors.textSubtle)),
                     )
                   : ListView.separated(
                       shrinkWrap: true,
@@ -668,7 +754,7 @@ class _CategoriesDialogState extends ConsumerState<_CategoriesDialog> {
                               IconButton(onPressed: () => _rename(item), icon: const Icon(Icons.edit_outlined)),
                               IconButton(
                                 onPressed: () => _delete(item),
-                                icon: const Icon(Icons.delete_outline, color: TillColors.danger),
+                                icon: const Icon(Icons.delete_outline, color: AppColors.danger),
                               ),
                             ],
                           ),
@@ -682,6 +768,236 @@ class _CategoriesDialogState extends ConsumerState<_CategoriesDialog> {
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Done')),
       ],
+    );
+  }
+}
+
+class _CategoryChip extends StatelessWidget {
+  const _CategoryChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected ? AppColors.text : AppColors.surface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: selected ? AppColors.text : AppColors.borderStrong),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontFamily: 'Inter',
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: selected ? AppColors.surface : AppColors.textMuted,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ProductsTableHeader extends StatelessWidget {
+  const _ProductsTableHeader();
+
+  @override
+  Widget build(BuildContext context) {
+    const style = TextStyle(
+      fontFamily: 'Inter',
+      fontSize: 12,
+      fontWeight: FontWeight.w600,
+      color: AppColors.textSubtle,
+    );
+    return Container(
+      color: AppColors.background,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: const Row(
+        children: [
+          Expanded(flex: 4, child: Text('Product', style: style)),
+          Expanded(flex: 2, child: Text('Category', style: style)),
+          Expanded(flex: 4, child: Text('Sizes and prices', style: style)),
+          Expanded(flex: 2, child: Text('Stock', style: style)),
+          Expanded(flex: 2, child: Text('Available', style: style)),
+          SizedBox(
+            width: 56,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: Text('Actions', style: style),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ProductRow extends StatelessWidget {
+  const _ProductRow({
+    required this.product,
+    required this.sizesLabel,
+    required this.stock,
+    required this.onToggle,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final Product product;
+  final String sizesLabel;
+  final Widget stock;
+  final ValueChanged<bool> onToggle;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final hidden = !product.available;
+    final cat = product.category?.isNotEmpty == true ? product.category! : 'Others';
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: AppColors.border)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            flex: 4,
+            child: Row(
+              children: [
+                Opacity(
+                  opacity: hidden ? 0.55 : 1,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: SizedBox(width: 48, height: 48, child: ProductPhoto(product: product)),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        product.name,
+                        style: TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: hidden ? AppColors.textMuted : AppColors.text,
+                        ),
+                      ),
+                      if (hidden)
+                        const Text(
+                          'Hidden from menu',
+                          style: TextStyle(
+                            fontFamily: 'Inter',
+                            fontSize: 12,
+                            color: AppColors.textSubtle,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            flex: 2,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: AppColors.neutralBadgeBg,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  cat,
+                  style: const TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            flex: 4,
+            child: Text(
+              sizesLabel,
+              style: const TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 13,
+                color: AppColors.textMuted,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+          Expanded(flex: 2, child: Align(alignment: Alignment.centerLeft, child: stock)),
+          Expanded(
+            flex: 2,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Switch(
+                value: product.available,
+                activeTrackColor: AppColors.success,
+                activeColor: AppColors.surface,
+                inactiveTrackColor: AppColors.borderStrong,
+                inactiveThumbColor: AppColors.surface,
+                onChanged: onToggle,
+              ),
+            ),
+          ),
+          SizedBox(
+            width: 56,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: PopupMenuButton<String>(
+                tooltip: 'Edit ${product.name}',
+                onSelected: (v) {
+                  if (v == 'edit') onEdit();
+                  if (v == 'delete') onDelete();
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'edit', child: Text('Edit')),
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: Text('Delete', style: TextStyle(color: AppColors.danger)),
+                  ),
+                ],
+                child: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: const Icon(Icons.edit_outlined, size: 16, color: AppColors.textMuted),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
