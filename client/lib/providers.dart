@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'data/api/api_client.dart';
 import 'data/api/discovery_service.dart';
+import 'data/audio/order_alert_player.dart';
 import 'data/host/host_process.dart';
 import 'data/local_db/local_db.dart';
 import 'data/prefs/app_prefs.dart';
@@ -162,6 +163,10 @@ final syncControllerProvider = Provider<SyncController>((ref) {
 
 class SyncController {
   SyncController(this._ref) {
+    _orderAlert = OrderAlertPlayer();
+    if (OrderAlertPlayer.isDesktopAlertSupported) {
+      unawaited(_orderAlert.ensureReady());
+    }
     _engine = SyncEngine(
       db: _ref.read(localDbProvider),
       api: _ref.read(apiClientProvider),
@@ -170,6 +175,14 @@ class SyncController {
       },
       onFloor: (floor) {
         _ref.read(floorPlanProvider.notifier).replace(floor);
+      },
+      onOrderCreated: (order) {
+        unawaited(
+          _orderAlert.onRemoteOrderCreated(
+            order: order,
+            localUserId: _ref.read(sessionProvider).userId,
+          ),
+        );
       },
       onRediscover: _rediscover,
       onHostResolved: (endpoint) async {
@@ -181,6 +194,7 @@ class SyncController {
 
   final Ref _ref;
   late SyncEngine _engine;
+  late final OrderAlertPlayer _orderAlert;
   bool _started = false;
   bool _starting = false;
   bool _restartQueued = false;
@@ -314,5 +328,6 @@ class SyncController {
       _ref.read(hostProcessProvider).stopWatchdog();
     } catch (_) {}
     unawaited(_engine.stop());
+    unawaited(_orderAlert.dispose());
   }
 }

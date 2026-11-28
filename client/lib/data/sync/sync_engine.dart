@@ -11,6 +11,7 @@ import '../local_db/local_db.dart';
 
 typedef StatusListener = void Function(SyncSnapshot snapshot);
 typedef FloorListener = void Function(FloorPlan floor);
+typedef OrderCreatedListener = void Function(Order order);
 typedef RediscoverCallback = Future<HostEndpoint?> Function();
 typedef HostResolvedCallback = Future<void> Function(HostEndpoint endpoint);
 
@@ -20,6 +21,7 @@ class SyncEngine {
     required this.api,
     required this.onStatus,
     this.onFloor,
+    this.onOrderCreated,
     this.onRediscover,
     this.onHostResolved,
   });
@@ -28,6 +30,7 @@ class SyncEngine {
   final ApiClient api;
   final StatusListener onStatus;
   final FloorListener? onFloor;
+  final OrderCreatedListener? onOrderCreated;
   final RediscoverCallback? onRediscover;
   final HostResolvedCallback? onHostResolved;
 
@@ -262,11 +265,11 @@ class SyncEngine {
         final orderJson = decoded['order'];
         if (orderJson is Map) {
           try {
-            unawaited(
-              db.upsertOrderFromHost(
-                Order.fromJson(Map<String, dynamic>.from(orderJson)),
-              ),
-            );
+            final order = Order.fromJson(Map<String, dynamic>.from(orderJson));
+            unawaited(db.upsertOrderFromHost(order));
+            if (type == 'order.created') {
+              onOrderCreated?.call(order);
+            }
           } catch (e) {
             // ignore: avoid_print
             print('[TillSync] ws order upsert failed: $e');
