@@ -7,10 +7,13 @@ import '../theme/app_colors.dart';
 
 /// Sync / host status chip wired to [connectionStatusProvider].
 class ConnectionChip extends ConsumerWidget {
-  const ConnectionChip({super.key, this.onOpenOutbox});
+  const ConnectionChip({super.key, this.onOpenOutbox, this.compact = false});
 
   /// Optional custom handler; default retries failed outbox when unreachable/failed.
   final VoidCallback? onOpenOutbox;
+
+  /// Shorter labels for phone headers (e.g. "Online", "1 to sync").
+  final bool compact;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -26,23 +29,27 @@ class ConnectionChip extends ConsumerWidget {
       bg = AppColors.dangerBg;
       fg = AppColors.dangerText;
       dot = AppColors.danger;
-      label = snapshot.failedCount > 0
-          ? 'Host unreachable · retry'
-          : (snapshot.link == LinkState.connecting
-              ? 'Connecting…'
-              : 'Host unreachable · retry');
+      label = compact
+          ? 'Retry'
+          : (snapshot.failedCount > 0
+              ? 'Host unreachable · retry'
+              : (snapshot.link == LinkState.connecting
+                  ? 'Connecting…'
+                  : 'Host unreachable · retry'));
       tappable = true;
     } else if (snapshot.pendingCount > 0) {
       bg = AppColors.warningBg;
       fg = AppColors.warningText;
       dot = AppColors.warning;
-      label = '${snapshot.pendingCount} waiting to sync';
+      label = compact
+          ? '${snapshot.pendingCount} to sync'
+          : '${snapshot.pendingCount} waiting to sync';
       tappable = true;
     } else {
       bg = AppColors.successBg;
       fg = AppColors.successText;
       dot = const Color(0xFF16A34A);
-      label = 'Host online · 0 pending';
+      label = compact ? 'Online' : 'Host online · 0 pending';
       tappable = false;
     }
 
@@ -60,8 +67,8 @@ class ConnectionChip extends ConsumerWidget {
             : null,
         borderRadius: BorderRadius.circular(17),
         child: Container(
-          height: 34,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          height: compact ? 30 : 34,
+          padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 12),
           decoration: BoxDecoration(
             color: bg,
             borderRadius: BorderRadius.circular(17),
@@ -70,17 +77,17 @@ class ConnectionChip extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: 8,
-                height: 8,
+                width: compact ? 7 : 8,
+                height: compact ? 7 : 8,
                 decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
               ),
-              const SizedBox(width: 8),
+              SizedBox(width: compact ? 6 : 8),
               Text(
                 label,
                 style: TextStyle(
                   fontFamily: 'Inter',
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
+                  fontSize: compact ? 12 : 13,
+                  fontWeight: FontWeight.w600,
                   color: fg,
                 ),
               ),
