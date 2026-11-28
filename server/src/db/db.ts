@@ -36,8 +36,14 @@ import type {
 
 const SCHEMA_VERSION = 2;
 
-const dataDir = path.resolve(__dirname, '../../data');
-const dbPath = path.join(dataDir, 'tillsync.sqlite');
+/** Override with TILLSYNC_DB_PATH for tests (temp file). Default: server/data/tillsync.sqlite */
+const configuredDbPath = process.env.TILLSYNC_DB_PATH?.trim();
+const dataDir = configuredDbPath
+  ? path.dirname(path.resolve(configuredDbPath))
+  : path.resolve(__dirname, '../../data');
+const dbPath = configuredDbPath
+  ? path.resolve(configuredDbPath)
+  : path.join(dataDir, 'tillsync.sqlite');
 
 if (!fs.existsSync(dataDir)) {
   fs.mkdirSync(dataDir, { recursive: true });
