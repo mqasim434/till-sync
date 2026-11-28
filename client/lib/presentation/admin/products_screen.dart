@@ -11,6 +11,7 @@ import '../../providers.dart';
 import '../../ui/theme/app_colors.dart';
 import '../../ui/widgets/page_header.dart';
 import '../shared_widgets/product_photo.dart';
+import 'product_recipe_dialog.dart';
 
 enum _AvailabilityFilter { all, available, hidden }
 
@@ -158,65 +159,53 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 0, 24, 0),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Expanded(
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    _CategoryChip(
-                      label: 'All · ${searched.length}',
-                      selected: _category == null,
-                      onTap: () => setState(() => _category = null),
-                    ),
-                    for (final c in uniqueCats)
-                      _CategoryChip(
-                        label: '$c · ${catCounts[c] ?? 0}',
-                        selected: _category == c,
-                        onTap: () => setState(() => _category = c),
-                      ),
-                  ],
-                ),
+              _CategoryChip(
+                label: 'All · ${searched.length}',
+                selected: _category == null,
+                onTap: () => setState(() => _category = null),
               ),
-              const SizedBox(width: 12),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text(
-                    'Show',
-                    style: TextStyle(fontFamily: 'Inter', fontSize: 13, color: AppColors.textMuted),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    height: 36,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    decoration: BoxDecoration(
-                      color: AppColors.surface,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: AppColors.borderStrong),
+              for (final c in uniqueCats)
+                _CategoryChip(
+                  label: '$c · ${catCounts[c] ?? 0}',
+                  selected: _category == c,
+                  onTap: () => setState(() => _category = c),
+                ),
+              const SizedBox(width: 8),
+              const Text(
+                'Show',
+                style: TextStyle(fontFamily: 'Inter', fontSize: 13, color: AppColors.textMuted),
+              ),
+              Container(
+                height: 36,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: AppColors.borderStrong),
+                ),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<_AvailabilityFilter>(
+                    value: _availability,
+                    style: const TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 13,
+                      color: AppColors.text,
                     ),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<_AvailabilityFilter>(
-                        value: _availability,
-                        style: const TextStyle(
-                          fontFamily: 'Inter',
-                          fontSize: 13,
-                          color: AppColors.text,
-                        ),
-                        items: const [
-                          DropdownMenuItem(value: _AvailabilityFilter.all, child: Text('All statuses')),
-                          DropdownMenuItem(value: _AvailabilityFilter.available, child: Text('Available')),
-                          DropdownMenuItem(value: _AvailabilityFilter.hidden, child: Text('Hidden')),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setState(() => _availability = v);
-                        },
-                      ),
-                    ),
+                    items: const [
+                      DropdownMenuItem(value: _AvailabilityFilter.all, child: Text('All statuses')),
+                      DropdownMenuItem(value: _AvailabilityFilter.available, child: Text('Available')),
+                      DropdownMenuItem(value: _AvailabilityFilter.hidden, child: Text('Hidden')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => _availability = v);
+                    },
                   ),
-                ],
+                ),
               ),
             ],
           ),
@@ -260,6 +249,7 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                                           stock: _stockCell(p),
                                           onToggle: (v) => _toggle(p, v),
                                           onEdit: () => _edit(p),
+                                          onRecipe: () => showProductRecipeDialog(context, ref, p),
                                           onDelete: () => _delete(p),
                                         );
                                       },
@@ -278,7 +268,7 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
         const Padding(
           padding: EdgeInsets.fromLTRB(24, 0, 24, 16),
           child: Text(
-            'Tip: turn on stock tracking per product to get low-stock warnings on the Menu POS.',
+            'Tip: track cold drinks with product quantity. For dishes, set a Recipe (ingredients) and manage stock under Stock.',
             style: TextStyle(fontFamily: 'Inter', fontSize: 12, color: AppColors.textSubtle),
           ),
         ),
@@ -785,27 +775,35 @@ class _CategoryChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Hug content — Container+alignment expands to Wrap's max width and stacks full-width.
     return Material(
-      color: Colors.transparent,
+      color: selected ? AppColors.text : AppColors.surface,
+      borderRadius: BorderRadius.circular(18),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(18),
-        child: Container(
-          height: 36,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: selected ? AppColors.text : AppColors.surface,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: selected ? AppColors.text : AppColors.borderStrong),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontFamily: 'Inter',
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: selected ? AppColors.surface : AppColors.textMuted,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 36),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: selected ? AppColors.text : AppColors.borderStrong),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Center(
+                widthFactor: 1,
+                heightFactor: 1,
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: selected ? AppColors.surface : const Color(0xFF3F3F46),
+                  ),
+                ),
+              ),
             ),
           ),
         ),
@@ -855,6 +853,7 @@ class _ProductRow extends StatelessWidget {
     required this.stock,
     required this.onToggle,
     required this.onEdit,
+    required this.onRecipe,
     required this.onDelete,
   });
 
@@ -863,6 +862,7 @@ class _ProductRow extends StatelessWidget {
   final Widget stock;
   final ValueChanged<bool> onToggle;
   final VoidCallback onEdit;
+  final VoidCallback onRecipe;
   final VoidCallback onDelete;
 
   @override
@@ -974,10 +974,12 @@ class _ProductRow extends StatelessWidget {
                 tooltip: 'Edit ${product.name}',
                 onSelected: (v) {
                   if (v == 'edit') onEdit();
+                  if (v == 'recipe') onRecipe();
                   if (v == 'delete') onDelete();
                 },
                 itemBuilder: (_) => const [
                   PopupMenuItem(value: 'edit', child: Text('Edit')),
+                  PopupMenuItem(value: 'recipe', child: Text('Recipe')),
                   PopupMenuItem(
                     value: 'delete',
                     child: Text('Delete', style: TextStyle(color: AppColors.danger)),

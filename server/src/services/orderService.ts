@@ -1,16 +1,14 @@
-import { randomUUID } from 'node:crypto';
 import {
   diningTables,
   hydrateOrder,
   getFloorPlan,
   orderItems,
   orders,
-  products,
-  stockMovements,
   withTransaction,
 } from '../db/db';
 import type { OrderWithItems, SubmitOrderPayload, SyncStatus } from '../types';
 import { broadcast } from '../ws/broadcast';
+import { applyOrderLineStock } from './inventoryService';
 import { printCustomerBill, printOrderReceipts } from './printService';
 
 function emitFloor(): void {
@@ -100,29 +98,15 @@ function submitOrderInner(payload: SubmitOrderPayload): SubmitResult {
         unit_price_cents: item.unit_price_cents,
         variant_name: item.variant_name ?? null,
       });
-
-      const catalog = products.getById(item.product_id);
-      if (catalog && catalog.track_qty === 0) {
-        continue;
-      }
-
-      const { inserted: movementInserted } = stockMovements.insertIdempotent({
-        id: randomUUID(),
-        product_id: item.product_id,
-        delta: -Math.abs(item.qty),
-        reason: 'sale',
-        order_id: payload.id,
-        created_at: createdAt,
-      });
-
-      if (movementInserted) {
-        const updated = products.applyStockDelta(item.product_id, -Math.abs(item.qty));
-        if (updated) {
-          broadcast({ type: 'stock.updated', product_id: updated.id, new_qty: updated.stock_qty });
-          broadcast({ type: 'catalog.updated', product: updated });
-        }
-      }
     }
+
+    applyOrderLineStock({
+      items: payload.items,
+      orderId: payload.id,
+      sign: -1,
+      reason: 'sale',
+      createdAt,
+    });
 
     return { inserted: true, order: hydrateOrder(orders.getById(payload.id)!) };
   });
@@ -164,26 +148,13 @@ export function updateOrder(orderId: string, payload: UpdateOrderPayload): Order
     const oldItems = orderItems.listByOrder(orderId);
     const now = new Date().toISOString();
 
-    // Restock previous sale lines.
-    for (const item of oldItems) {
-      const catalog = products.getById(item.product_id);
-      if (catalog && catalog.track_qty === 0) continue;
-      const { inserted } = stockMovements.insertIdempotent({
-        id: randomUUID(),
-        product_id: item.product_id,
-        delta: Math.abs(item.qty),
-        reason: 'edit_restock',
-        order_id: orderId,
-        created_at: now,
-      });
-      if (inserted) {
-        const stock = products.applyStockDelta(item.product_id, Math.abs(item.qty));
-        if (stock) {
-          broadcast({ type: 'stock.updated', product_id: stock.id, new_qty: stock.stock_qty });
-          broadcast({ type: 'catalog.updated', product: stock });
-        }
-      }
-    }
+    applyOrderLineStock({
+      items: oldItems,
+      orderId,
+      sign: 1,
+      reason: 'edit_restock',
+      createdAt: now,
+    });
 
     orderItems.deleteByOrder(orderId);
 
@@ -218,25 +189,15 @@ export function updateOrder(orderId: string, payload: UpdateOrderPayload): Order
         unit_price_cents: item.unit_price_cents,
         variant_name: item.variant_name ?? null,
       });
-
-      const catalog = products.getById(item.product_id);
-      if (catalog && catalog.track_qty === 0) continue;
-      const { inserted } = stockMovements.insertIdempotent({
-        id: randomUUID(),
-        product_id: item.product_id,
-        delta: -Math.abs(item.qty),
-        reason: 'edit_sale',
-        order_id: orderId,
-        created_at: now,
-      });
-      if (inserted) {
-        const stock = products.applyStockDelta(item.product_id, -Math.abs(item.qty));
-        if (stock) {
-          broadcast({ type: 'stock.updated', product_id: stock.id, new_qty: stock.stock_qty });
-          broadcast({ type: 'catalog.updated', product: stock });
-        }
-      }
     }
+
+    applyOrderLineStock({
+      items: payload.items,
+      orderId,
+      sign: -1,
+      reason: 'edit_sale',
+      createdAt: now,
+    });
 
     return hydrateOrder(orders.getById(orderId)!);
   });
@@ -319,26 +280,13 @@ export function cancelOrder(orderId: string, cancelledByUserId: string): OrderWi
     }
 
     const items = orderItems.listByOrder(orderId);
-    const now = new Date().toISOString();
-    for (const item of items) {
-      const catalog = products.getById(item.product_id);
-      if (catalog && catalog.track_qty === 0) continue;
-      const { inserted } = stockMovements.insertIdempotent({
-        id: randomUUID(),
-        product_id: item.product_id,
-        delta: Math.abs(item.qty),
-        reason: 'cancel',
-        order_id: orderId,
-        created_at: now,
-      });
-      if (inserted) {
-        const updated = products.applyStockDelta(item.product_id, Math.abs(item.qty));
-        if (updated) {
-          broadcast({ type: 'stock.updated', product_id: updated.id, new_qty: updated.stock_qty });
-          broadcast({ type: 'catalog.updated', product: updated });
-        }
-      }
-    }
+    applyOrderLineStock({
+      items,
+      orderId,
+      sign: 1,
+      reason: 'cancel',
+      createdAt: new Date().toISOString(),
+    });
 
     const hydrated = hydrateOrder(cancelled);
     broadcast({ type: 'order.cancelled', order_id: orderId, order: hydrated });

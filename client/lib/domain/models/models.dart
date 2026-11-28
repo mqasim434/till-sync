@@ -1033,10 +1033,177 @@ class SalarySlip {
   }
 }
 
+enum IngredientUnit { g, ml, pcs }
+
+extension IngredientUnitX on IngredientUnit {
+  String get apiName => name;
+  String get label => switch (this) {
+        IngredientUnit.g => 'g',
+        IngredientUnit.ml => 'ml',
+        IngredientUnit.pcs => 'pcs',
+      };
+
+  static IngredientUnit fromName(String? name) {
+    switch (name) {
+      case 'ml':
+        return IngredientUnit.ml;
+      case 'pcs':
+        return IngredientUnit.pcs;
+      case 'g':
+      default:
+        return IngredientUnit.g;
+    }
+  }
+}
+
+class Ingredient {
+  const Ingredient({
+    required this.id,
+    required this.name,
+    required this.unit,
+    required this.stockQty,
+    this.lowStockQty = 0,
+    this.active = true,
+    required this.updatedAt,
+  });
+
+  final String id;
+  final String name;
+  final IngredientUnit unit;
+  final double stockQty;
+  final double lowStockQty;
+  final bool active;
+  final String updatedAt;
+
+  bool get isLowStock => lowStockQty > 0 && stockQty <= lowStockQty;
+
+  String formatQty([double? qty]) {
+    final v = qty ?? stockQty;
+    return formatIngredientQty(v, unit);
+  }
+
+  factory Ingredient.fromJson(Map<String, dynamic> json) {
+    return Ingredient(
+      id: json['id'] as String,
+      name: json['name'] as String,
+      unit: IngredientUnitX.fromName(json['unit'] as String?),
+      stockQty: (json['stock_qty'] as num?)?.toDouble() ?? 0,
+      lowStockQty: (json['low_stock_qty'] as num?)?.toDouble() ?? 0,
+      active: Product._asBool(json['active']),
+      updatedAt: json['updated_at'] as String? ?? '',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'unit': unit.apiName,
+        'stock_qty': stockQty,
+        'low_stock_qty': lowStockQty,
+        'active': active,
+        'updated_at': updatedAt,
+      };
+
+  Ingredient copyWith({double? stockQty, double? lowStockQty, bool? active, String? updatedAt}) {
+    return Ingredient(
+      id: id,
+      name: name,
+      unit: unit,
+      stockQty: stockQty ?? this.stockQty,
+      lowStockQty: lowStockQty ?? this.lowStockQty,
+      active: active ?? this.active,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+}
+
+String formatIngredientQty(double qty, IngredientUnit unit) {
+  if (unit == IngredientUnit.pcs) {
+    return qty == qty.roundToDouble() ? '${qty.round()} pcs' : '${qty.toStringAsFixed(1)} pcs';
+  }
+  if (unit == IngredientUnit.g) {
+    if (qty >= 1000) {
+      final kg = qty / 1000;
+      return kg == kg.roundToDouble() ? '${kg.round()} kg' : '${kg.toStringAsFixed(2)} kg';
+    }
+    return qty == qty.roundToDouble() ? '${qty.round()} g' : '${qty.toStringAsFixed(0)} g';
+  }
+  // ml
+  if (qty >= 1000) {
+    final liters = qty / 1000;
+    return liters == liters.roundToDouble() ? '${liters.round()} L' : '${liters.toStringAsFixed(2)} L';
+  }
+  return qty == qty.roundToDouble() ? '${qty.round()} ml' : '${qty.toStringAsFixed(0)} ml';
+}
+
+class RecipeLine {
+  const RecipeLine({
+    required this.id,
+    required this.recipeId,
+    required this.ingredientId,
+    required this.qty,
+    this.ingredientName,
+    this.ingredientUnit,
+  });
+
+  final String id;
+  final String recipeId;
+  final String ingredientId;
+  final double qty;
+  final String? ingredientName;
+  final IngredientUnit? ingredientUnit;
+
+  factory RecipeLine.fromJson(Map<String, dynamic> json) {
+    return RecipeLine(
+      id: json['id'] as String? ?? '',
+      recipeId: json['recipe_id'] as String? ?? '',
+      ingredientId: json['ingredient_id'] as String,
+      qty: (json['qty'] as num).toDouble(),
+      ingredientName: json['ingredient_name'] as String?,
+      ingredientUnit: json['ingredient_unit'] == null
+          ? null
+          : IngredientUnitX.fromName(json['ingredient_unit'] as String?),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'ingredient_id': ingredientId,
+        'qty': qty,
+      };
+}
+
+class Recipe {
+  const Recipe({
+    required this.id,
+    required this.productId,
+    this.variantId,
+    required this.lines,
+    this.updatedAt = '',
+  });
+
+  final String id;
+  final String productId;
+  final String? variantId;
+  final List<RecipeLine> lines;
+  final String updatedAt;
+
+  factory Recipe.fromJson(Map<String, dynamic> json) {
+    final rawLines = json['lines'] as List<dynamic>? ?? [];
+    return Recipe(
+      id: json['id'] as String? ?? '',
+      productId: json['product_id'] as String,
+      variantId: json['variant_id'] as String?,
+      updatedAt: json['updated_at'] as String? ?? '',
+      lines: rawLines.map((e) => RecipeLine.fromJson(Map<String, dynamic>.from(e as Map))).toList(),
+    );
+  }
+}
+
 enum AdminSection {
   booth,
   menu,
   products,
+  stock,
   orders,
   sales,
   dailyReport,

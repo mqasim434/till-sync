@@ -151,6 +151,13 @@ class AdminSidebar extends ConsumerWidget {
                   label: 'Products',
                   onSelect: onSelect,
                 ),
+                _NavItem(
+                  section: AdminSection.stock,
+                  current: section,
+                  icon: Icons.kitchen_outlined,
+                  label: 'Stock',
+                  onSelect: onSelect,
+                ),
                 const _GroupLabel('Insights'),
                 _NavItem(
                   section: AdminSection.sales,

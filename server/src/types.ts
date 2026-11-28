@@ -125,6 +125,54 @@ export interface StockMovement {
   created_at: string;
 }
 
+/** Base units: grams, millilitres, or pieces. */
+export type IngredientUnit = 'g' | 'ml' | 'pcs';
+
+export interface Ingredient {
+  id: string;
+  name: string;
+  unit: IngredientUnit;
+  stock_qty: number;
+  low_stock_qty: number;
+  active: number;
+  updated_at: string;
+}
+
+export interface Recipe {
+  id: string;
+  product_id: string;
+  /** Null = applies when no variant / fallback recipe for the product. */
+  variant_id: string | null;
+  updated_at: string;
+}
+
+export interface RecipeLine {
+  id: string;
+  recipe_id: string;
+  ingredient_id: string;
+  /** Amount of ingredient consumed per 1 sold unit of the product/variant. */
+  qty: number;
+}
+
+export interface RecipeLineView extends RecipeLine {
+  ingredient_name?: string;
+  ingredient_unit?: IngredientUnit;
+}
+
+export interface RecipeView extends Recipe {
+  lines: RecipeLineView[];
+}
+
+export interface IngredientMovement {
+  id: string;
+  ingredient_id: string;
+  delta: number;
+  reason: string;
+  order_id: string | null;
+  note: string | null;
+  created_at: string;
+}
+
 export interface SubmitOrderPayload {
   id: string;
   placed_by_user_id: string;
@@ -251,4 +299,7 @@ export type WsOutgoing =
   | { type: 'categories.updated'; categories: Category[] }
   | { type: 'floor.updated'; floor: FloorPlan }
   | { type: 'stock.updated'; product_id: string; new_qty: number }
+  | { type: 'ingredients.updated'; ingredients: Ingredient[] }
+  | { type: 'ingredient.stock.updated'; ingredient_id: string; new_qty: number }
+  | { type: 'recipes.updated'; product_id: string; recipes: RecipeView[] }
   | { type: 'users.updated'; users: User[] };

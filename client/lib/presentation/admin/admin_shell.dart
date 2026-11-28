@@ -14,6 +14,7 @@ import 'products_screen.dart';
 import 'sales_screen.dart';
 import 'settings_screen.dart';
 import 'staff_management_screen.dart';
+import 'stock_screen.dart';
 import 'users_screen.dart';
 
 class AdminShell extends ConsumerStatefulWidget {
@@ -41,6 +42,9 @@ class _AdminShellState extends ConsumerState<AdminShell> {
       case AdminSection.products:
         hint = 'Search products…';
         body = ProductsScreen(query: _search);
+      case AdminSection.stock:
+        hint = 'Search ingredients…';
+        body = StockScreen(query: _search);
       case AdminSection.orders:
         hint = 'Search order no, table or customer…';
         body = OrdersScreen(query: _search);

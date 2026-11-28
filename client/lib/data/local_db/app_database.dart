@@ -109,12 +109,58 @@ class Outbox extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
-@DriftDatabase(tables: [Users, Products, Orders, OrderItems, StockMovements, Categories, Outbox])
+class Ingredients extends Table {
+  TextColumn get id => text()();
+  TextColumn get name => text()();
+  TextColumn get unit => text()();
+  RealColumn get stockQty => real().named('stock_qty').withDefault(const Constant(0.0))();
+  RealColumn get lowStockQty => real().named('low_stock_qty').withDefault(const Constant(0.0))();
+  IntColumn get active => integer().withDefault(const Constant(1))();
+  TextColumn get updatedAt => text().named('updated_at')();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+class Recipes extends Table {
+  TextColumn get id => text()();
+  TextColumn get productId => text().named('product_id')();
+  TextColumn get variantId => text().named('variant_id').nullable()();
+  TextColumn get updatedAt => text().named('updated_at')();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+class RecipeLines extends Table {
+  TextColumn get id => text()();
+  TextColumn get recipeId => text().named('recipe_id')();
+  TextColumn get ingredientId => text().named('ingredient_id')();
+  RealColumn get qty => real()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+@DriftDatabase(
+  tables: [
+    Users,
+    Products,
+    Orders,
+    OrderItems,
+    StockMovements,
+    Categories,
+    Outbox,
+    Ingredients,
+    Recipes,
+    RecipeLines,
+  ],
+)
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
 
   @override
-  int get schemaVersion => 13;
+  int get schemaVersion => 14;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -153,6 +199,11 @@ class AppDatabase extends _$AppDatabase {
             await tryAlter(
               "ALTER TABLE orders ADD COLUMN source TEXT NOT NULL DEFAULT 'tablet'",
             );
+          }
+          if (from < 14) {
+            await m.createTable(ingredients);
+            await m.createTable(recipes);
+            await m.createTable(recipeLines);
           }
         },
         beforeOpen: (details) async {

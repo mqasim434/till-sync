@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../domain/models/models.dart';
+import '../../domain/stock_availability.dart';
 import '../../domain/validation_limits.dart';
 import '../../providers.dart';
 import '../../ui/theme/app_colors.dart';
@@ -27,6 +28,7 @@ class MenuOrderBuilder extends ConsumerStatefulWidget {
   final VoidCallback? onSubmitted;
   final OrderSource orderSource;
   final bool compact;
+
   /// When set, submit updates this pending order instead of creating a new one.
   final Order? editingOrder;
 
@@ -57,7 +59,9 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
     final order = widget.editingOrder;
     if (order == null || _seededEdit) return;
     _seededEdit = true;
-    final products = ref.read(productsProvider).maybeWhen(data: (v) => v, orElse: () => <Product>[]);
+    final products = ref
+        .read(productsProvider)
+        .maybeWhen(data: (v) => v, orElse: () => <Product>[]);
     final lines = <CartLine>[];
     for (final item in order.items) {
       Product? product;
@@ -85,7 +89,11 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
             break;
           }
         }
-        variant ??= ProductVariant(id: 'edit-$vn', name: vn, priceCents: item.unitPriceCents);
+        variant ??= ProductVariant(
+          id: 'edit-$vn',
+          name: vn,
+          priceCents: item.unitPriceCents,
+        );
       }
       lines.add(CartLine(product: product, qty: item.qty, variant: variant));
     }
@@ -158,7 +166,8 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
         tableId = widget.editingOrder!.tableId;
         tableNumber = widget.editingOrder!.tableNumber;
       }
-      if (_selectedTableId == null && (tableNumber == null || tableNumber.isEmpty)) {
+      if (_selectedTableId == null &&
+          (tableNumber == null || tableNumber.isEmpty)) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Select a table for dine-in orders')),
@@ -176,12 +185,15 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
         }
         tableNumber = table?.name ?? tableNumber;
       }
-    } else if (_orderType == OrderType.delivery && (tableNumber == null || tableNumber.isEmpty)) {
+    } else if (_orderType == OrderType.delivery &&
+        (tableNumber == null || tableNumber.isEmpty)) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            widget.orderSource == OrderSource.online ? 'Enter customer phone' : 'Enter delivery details',
+            widget.orderSource == OrderSource.online
+                ? 'Enter customer phone'
+                : 'Enter delivery details',
           ),
         ),
       );
@@ -225,10 +237,16 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
         widget.onSubmitted?.call();
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${updated.displayId}: updated — kitchen ticket reprinted')),
+          SnackBar(
+            content: Text(
+              '${updated.displayId}: updated — kitchen ticket reprinted',
+            ),
+          ),
         );
       } else {
-        await ref.read(localDbProvider).submitOrder(
+        await ref
+            .read(localDbProvider)
+            .submitOrder(
               userId: session.userId!,
               lines: cart,
               tableNumber: tableNumber,
@@ -249,12 +267,20 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
         widget.onSubmitted?.call();
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(widget.orderSource == OrderSource.online ? 'Online order placed' : 'Order sent to kitchen')),
+          SnackBar(
+            content: Text(
+              widget.orderSource == OrderSource.online
+                  ? 'Online order placed'
+                  : 'Order sent to kitchen',
+            ),
+          ),
         );
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not submit: $e')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not submit: $e')));
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -273,12 +299,14 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
         context: context,
         isScrollControlled: true,
         backgroundColor: Colors.transparent,
-        builder: (ctx) => _SizePickerSheet(product: product, currency: currency),
+        builder: (ctx) =>
+            _SizePickerSheet(product: product, currency: currency),
       );
     } else {
       result = await showDialog<_VariantPick>(
         context: context,
-        builder: (ctx) => _SizePickerDialog(product: product, currency: currency),
+        builder: (ctx) =>
+            _SizePickerDialog(product: product, currency: currency),
       );
     }
     if (!mounted || result == null) return;
@@ -289,12 +317,22 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
 
   @override
   Widget build(BuildContext context) {
-    final products = ref.watch(productsProvider).maybeWhen(data: (v) => v, orElse: () => <Product>[]);
+    final products = ref
+        .watch(productsProvider)
+        .maybeWhen(data: (v) => v, orElse: () => <Product>[]);
     final cart = ref.watch(cartProvider);
     final taxBps = ref.watch(taxBpsProvider);
     final currency = ref.watch(currencyProvider);
     final floor = ref.watch(floorPlanProvider);
-    final managed = ref.watch(categoriesProvider).maybeWhen(data: (v) => v, orElse: () => <MenuCategory>[]);
+    final managed = ref
+        .watch(categoriesProvider)
+        .maybeWhen(data: (v) => v, orElse: () => <MenuCategory>[]);
+    final ingredients = ref
+        .watch(ingredientsProvider)
+        .maybeWhen(data: (v) => v, orElse: () => <Ingredient>[]);
+    final recipes = ref
+        .watch(recipesProvider)
+        .maybeWhen(data: (v) => v, orElse: () => <Recipe>[]);
     if (widget.editingOrder != null &&
         widget.editingOrder!.orderType == OrderType.dineIn &&
         _selectedTableId == null &&
@@ -304,15 +342,33 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
         setState(() => _ensureEditingTable(floor));
       });
     }
-    final available = products.where((p) => p.available && (!p.trackQty || p.stockQty > 0)).toList();
+    final available = products
+        .where(
+          (p) =>
+              p.available &&
+              productIsInStock(
+                product: p,
+                recipes: recipes,
+                ingredients: ingredients,
+              ),
+        )
+        .toList();
     final categories = [
       'All Items',
-      ...{...managed.map((c) => c.name), for (final p in available) if ((p.category ?? '').isNotEmpty) p.category!},
+      ...{
+        ...managed.map((c) => c.name),
+        for (final p in available)
+          if ((p.category ?? '').isNotEmpty) p.category!,
+      },
     ];
     final filtered = available.where((p) {
-      final catOk = _category == 'All Items' || (p.category ?? 'Other') == _category;
+      final catOk =
+          _category == 'All Items' || (p.category ?? 'Other') == _category;
       final q = _query.toLowerCase();
-      final textOk = q.isEmpty || p.name.toLowerCase().contains(q) || (p.description ?? '').toLowerCase().contains(q);
+      final textOk =
+          q.isEmpty ||
+          p.name.toLowerCase().contains(q) ||
+          (p.description ?? '').toLowerCase().contains(q);
       return catOk && textOk;
     }).toList();
 
@@ -408,7 +464,9 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(18),
                         border: Border.all(
-                          color: selected ? AppColors.text : AppColors.borderStrong,
+                          color: selected
+                              ? AppColors.text
+                              : AppColors.borderStrong,
                         ),
                       ),
                       child: Text(
@@ -417,7 +475,9 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
                           fontFamily: 'Inter',
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
-                          color: selected ? Colors.white : const Color(0xFF3F3F46),
+                          color: selected
+                              ? Colors.white
+                              : const Color(0xFF3F3F46),
                         ),
                       ),
                     ),
@@ -467,7 +527,8 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
       selectedHallId: _selectedHallId,
       selectedTableId: _selectedTableId,
       submitting: _submitting,
-      canSubmit: cart.isNotEmpty &&
+      canSubmit:
+          cart.isNotEmpty &&
           !_submitting &&
           (_orderType != OrderType.dineIn ||
               _selectedTableId != null ||
@@ -559,9 +620,11 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
   }) {
     final width = MediaQuery.sizeOf(context).width;
     final phone = width < 600;
-    int qtyFor(Product p) => cart.where((l) => l.product.id == p.id).fold(0, (s, l) => s + l.qty);
+    int qtyFor(Product p) =>
+        cart.where((l) => l.product.id == p.id).fold(0, (s, l) => s + l.qty);
     final itemCount = cart.fold(0, (s, l) => s + l.qty);
-    final canSubmit = cart.isNotEmpty &&
+    final canSubmit =
+        cart.isNotEmpty &&
         !_submitting &&
         (_orderType != OrderType.dineIn || _selectedTableId != null);
 
@@ -868,7 +931,9 @@ class _SizePickerSheetState extends State<_SizePickerSheet> {
   @override
   void initState() {
     super.initState();
-    _selected = widget.product.variants.isEmpty ? null : widget.product.variants.first;
+    _selected = widget.product.variants.isEmpty
+        ? null
+        : widget.product.variants.first;
   }
 
   @override
@@ -883,7 +948,12 @@ class _SizePickerSheetState extends State<_SizePickerSheet> {
         color: AppColors.surface,
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
-      padding: EdgeInsets.fromLTRB(18, 10, 18, 20 + MediaQuery.paddingOf(context).bottom),
+      padding: EdgeInsets.fromLTRB(
+        18,
+        10,
+        18,
+        20 + MediaQuery.paddingOf(context).bottom,
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -942,7 +1012,11 @@ class _SizePickerSheetState extends State<_SizePickerSheet> {
                   child: const SizedBox(
                     width: 40,
                     height: 40,
-                    child: Icon(Icons.close, size: 16, color: Color(0xFF3F3F46)),
+                    child: Icon(
+                      Icons.close,
+                      size: 16,
+                      color: Color(0xFF3F3F46),
+                    ),
                   ),
                 ),
               ),
@@ -985,15 +1059,23 @@ class _SizePickerSheetState extends State<_SizePickerSheet> {
                 child: FilledButton(
                   onPressed: selected == null
                       ? null
-                      : () => Navigator.pop(context, _VariantPick(variant: selected, qty: _qty)),
+                      : () => Navigator.pop(
+                          context,
+                          _VariantPick(variant: selected, qty: _qty),
+                        ),
                   style: FilledButton.styleFrom(
                     minimumSize: const Size.fromHeight(52),
                     backgroundColor: AppColors.primary,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
                   ),
                   child: Text(
                     'Add · ${Money.format(lineTotal, currency)}',
-                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                    ),
                   ),
                 ),
               ),
@@ -1021,7 +1103,9 @@ class _SizePickerDialogState extends State<_SizePickerDialog> {
   @override
   void initState() {
     super.initState();
-    _selected = widget.product.variants.isEmpty ? null : widget.product.variants.first;
+    _selected = widget.product.variants.isEmpty
+        ? null
+        : widget.product.variants.first;
   }
 
   @override
@@ -1041,7 +1125,9 @@ class _SizePickerDialogState extends State<_SizePickerDialog> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ClipRRect(
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(20),
+              ),
               child: SizedBox(
                 width: double.infinity,
                 height: 140,
@@ -1099,17 +1185,22 @@ class _SizePickerDialogState extends State<_SizePickerDialog> {
                           onPressed: selected == null
                               ? null
                               : () => Navigator.pop(
-                                    context,
-                                    _VariantPick(variant: selected, qty: _qty),
-                                  ),
+                                  context,
+                                  _VariantPick(variant: selected, qty: _qty),
+                                ),
                           style: FilledButton.styleFrom(
                             minimumSize: const Size.fromHeight(52),
                             backgroundColor: AppColors.primary,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
                           ),
                           child: Text(
                             'Add · ${Money.format(lineTotal, currency)}',
-                            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 15,
+                            ),
                           ),
                         ),
                       ),
@@ -1176,7 +1267,9 @@ class _VariantOption extends StatelessWidget {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   border: Border.all(
-                    color: selected ? AppColors.primary : const Color(0xFFCFCBC3),
+                    color: selected
+                        ? AppColors.primary
+                        : const Color(0xFFCFCBC3),
                     width: selected ? 6 : 2,
                   ),
                 ),
@@ -1231,7 +1324,11 @@ class _SquareQtyBtn extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: AppColors.borderStrong),
           ),
-          child: Icon(icon, size: 20, color: onTap == null ? AppColors.textSubtle : AppColors.text),
+          child: Icon(
+            icon,
+            size: 20,
+            color: onTap == null ? AppColors.textSubtle : AppColors.text,
+          ),
         ),
       ),
     );
@@ -1288,7 +1385,10 @@ class _MenuCard extends StatelessWidget {
                         top: 8,
                         right: 8,
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 3,
+                          ),
                           decoration: BoxDecoration(
                             color: AppColors.primary,
                             borderRadius: BorderRadius.circular(12),
@@ -1422,7 +1522,8 @@ class _CartPanel extends StatelessWidget {
     }
     if (table == null) return 'Prints kitchen ticket';
     final hall = table.hallName;
-    if (hall == null || hall.isEmpty) return 'Prints kitchen ticket · ${table.name}';
+    if (hall == null || hall.isEmpty)
+      return 'Prints kitchen ticket · ${table.name}';
     return 'Prints kitchen ticket · ${table.name}, $hall';
   }
 
@@ -1448,8 +1549,8 @@ class _CartPanel extends StatelessWidget {
                         isEditing
                             ? 'Edit order'
                             : isOnline
-                                ? 'Online order'
-                                : 'New order',
+                            ? 'Online order'
+                            : 'New order',
                         style: const TextStyle(
                           fontFamily: 'Inter',
                           fontWeight: FontWeight.w700,
@@ -1458,7 +1559,9 @@ class _CartPanel extends StatelessWidget {
                       ),
                     ),
                     TextButton(
-                      onPressed: cart.isEmpty && customer.text.isEmpty ? null : onClear,
+                      onPressed: cart.isEmpty && customer.text.isEmpty
+                          ? null
+                          : onClear,
                       style: TextButton.styleFrom(
                         foregroundColor: AppColors.danger,
                         minimumSize: const Size(0, 36),
@@ -1490,15 +1593,36 @@ class _CartPanel extends StatelessWidget {
                 const SizedBox(height: 14),
                 if (orderType == OrderType.dineIn)
                   isEditing
-                      ? InputDecorator(
-                          decoration: const InputDecoration(
-                            labelText: 'Table',
-                            helperText: 'Table stays on this order while editing',
-                          ),
-                          child: Text(
-                            lockedTableLabel?.isNotEmpty == true ? lockedTableLabel! : '—',
-                            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
-                          ),
+                      ? Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              flex: 2,
+                              child: InputDecorator(
+                                decoration: _cartFieldDecoration(
+                                  labelText: 'Table',
+                                ),
+                                child: Text(
+                                  lockedTableLabel?.isNotEmpty == true
+                                      ? lockedTableLabel!
+                                      : '—',
+                                  style: const TextStyle(
+                                    fontFamily: 'Inter',
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              flex: 3,
+                              child: _cartCustomerField(
+                                customer,
+                                isOnline: isOnline,
+                              ),
+                            ),
+                          ],
                         )
                       : _HallTableChips(
                           floor: floor,
@@ -1507,33 +1631,46 @@ class _CartPanel extends StatelessWidget {
                           allowOccupiedTableId: selectedTableId,
                           onHallChanged: onHallChanged,
                           onTableChanged: onTableChanged,
+                          besideTable: _cartCustomerField(
+                            customer,
+                            isOnline: isOnline,
+                          ),
                         )
                 else
-                  TextField(
-                    controller: table,
-                    maxLength: ValidationLimits.tableNumber,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9\- +]')),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: table,
+                          maxLength: ValidationLimits.tableNumber,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.allow(
+                              RegExp(r'[A-Za-z0-9\- +]'),
+                            ),
+                          ],
+                          style: const TextStyle(
+                            fontFamily: 'Inter',
+                            fontSize: 15,
+                            fontWeight: FontWeight.w500,
+                          ),
+                          decoration: _cartFieldDecoration(
+                            labelText: isOnline
+                                ? 'Phone'
+                                : orderType == OrderType.delivery
+                                ? 'Address / phone'
+                                : 'Ref',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 3,
+                        child: _cartCustomerField(customer, isOnline: isOnline),
+                      ),
                     ],
-                    decoration: InputDecoration(
-                      labelText: isOnline
-                          ? 'Phone'
-                          : orderType == OrderType.delivery
-                              ? 'Address / phone'
-                              : 'Ref',
-                      counterText: '',
-                    ),
                   ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: customer,
-                  maxLength: ValidationLimits.orderNote,
-                  decoration: InputDecoration(
-                    labelText: 'Customer name (optional)',
-                    hintText: isOnline ? 'Who called' : 'e.g. Ali',
-                    counterText: '',
-                  ),
-                ),
               ],
             ),
           ),
@@ -1549,7 +1686,10 @@ class _CartPanel extends StatelessWidget {
                     ),
                   )
                 : ListView.builder(
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 8,
+                    ),
                     itemCount: cart.length,
                     itemBuilder: (context, i) {
                       final line = cart[i];
@@ -1559,7 +1699,9 @@ class _CartPanel extends StatelessWidget {
                       return Container(
                         padding: const EdgeInsets.symmetric(vertical: 10),
                         decoration: const BoxDecoration(
-                          border: Border(bottom: BorderSide(color: Color(0xFFF0EEEA))),
+                          border: Border(
+                            bottom: BorderSide(color: Color(0xFFF0EEEA)),
+                          ),
                         ),
                         child: Row(
                           children: [
@@ -1629,7 +1771,13 @@ class _CartPanel extends StatelessWidget {
                         ),
                       ),
                     ),
-                    MoneyText(subtotal, currency: currency, fontSize: 14, fontWeight: FontWeight.w400, color: AppColors.textMuted),
+                    MoneyText(
+                      subtotal,
+                      currency: currency,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w400,
+                      color: AppColors.textMuted,
+                    ),
                   ],
                 ),
                 if (taxBps > 0) ...[
@@ -1646,39 +1794,50 @@ class _CartPanel extends StatelessWidget {
                           ),
                         ),
                       ),
-                      MoneyText(tax, currency: currency, fontSize: 14, fontWeight: FontWeight.w400, color: AppColors.textMuted),
+                      MoneyText(
+                        tax,
+                        currency: currency,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w400,
+                        color: AppColors.textMuted,
+                      ),
                     ],
                   ),
                 ],
                 const SizedBox(height: 10),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: AppColors.background,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Text(
-                    'Service and delivery charges are added at the Order booth before the bill prints.',
-                    style: TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 12,
-                      color: AppColors.textSubtle,
-                    ),
-                  ),
-                ),
+                // Container(
+                //   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                //   decoration: BoxDecoration(
+                //     color: AppColors.background,
+                //     borderRadius: BorderRadius.circular(8),
+                //   ),
+                //   child: const Text(
+                //     'Service and delivery charges are added at the Order booth before the bill prints.',
+                //     style: TextStyle(
+                //       fontFamily: 'Inter',
+                //       fontSize: 12,
+                //       color: AppColors.textSubtle,
+                //     ),
+                //   ),
+                // ),
                 const SizedBox(height: 10),
                 FilledButton(
                   onPressed: canSubmit ? onSubmit : null,
-                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(52),
+                  ),
                   child: Text(
                     submitting
                         ? 'Saving…'
                         : isEditing
-                            ? 'Save & reprint kitchen · ${Money.format(total, currency)}'
-                            : isOnline
-                                ? 'Place online order · ${Money.format(total, currency)}'
-                                : 'Place order · ${Money.format(total, currency)}',
-                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                        ? 'Save & reprint kitchen · ${Money.format(total, currency)}'
+                        : isOnline
+                        ? 'Place online order · ${Money.format(total, currency)}'
+                        : 'Place order · ${Money.format(total, currency)}',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                    ),
                   ),
                 ),
                 if (_placeHint != null) ...[
@@ -1700,6 +1859,75 @@ class _CartPanel extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Dense outlined fields for the cart / order slip panel.
+InputDecoration _cartFieldDecoration({
+  String? labelText,
+  String? hintText,
+  String? helperText,
+  String? counterText = '',
+}) {
+  OutlineInputBorder border([
+    Color color = AppColors.borderStrong,
+    double width = 1,
+  ]) {
+    return OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: BorderSide(color: color, width: width),
+    );
+  }
+
+  return InputDecoration(
+    labelText: labelText,
+    hintText: hintText,
+    helperText: helperText,
+    counterText: counterText,
+    isDense: true,
+    filled: true,
+    fillColor: AppColors.surface,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+    labelStyle: const TextStyle(
+      fontFamily: 'Inter',
+      fontSize: 13,
+      fontWeight: FontWeight.w500,
+      color: AppColors.textMuted,
+    ),
+    hintStyle: const TextStyle(
+      fontFamily: 'Inter',
+      fontSize: 14,
+      fontWeight: FontWeight.w500,
+      color: AppColors.textSubtle,
+    ),
+    helperStyle: const TextStyle(
+      fontFamily: 'Inter',
+      fontSize: 11,
+      color: AppColors.textSubtle,
+    ),
+    border: border(),
+    enabledBorder: border(),
+    disabledBorder: border(AppColors.border),
+    focusedBorder: border(AppColors.primary, 1.5),
+  );
+}
+
+Widget _cartCustomerField(
+  TextEditingController customer, {
+  bool isOnline = false,
+}) {
+  return TextField(
+    controller: customer,
+    maxLength: ValidationLimits.orderNote,
+    style: const TextStyle(
+      fontFamily: 'Inter',
+      fontSize: 15,
+      fontWeight: FontWeight.w500,
+    ),
+    decoration: _cartFieldDecoration(
+      labelText: 'Name (optional)',
+      hintText: isOnline ? 'Who called' : 'e.g. Ali',
+    ),
+  );
 }
 
 class _OrderTypeChip extends StatelessWidget {
@@ -1750,6 +1978,7 @@ class _HallTableChips extends StatelessWidget {
     required this.onHallChanged,
     required this.onTableChanged,
     this.allowOccupiedTableId,
+    this.besideTable,
   });
 
   final FloorPlan floor;
@@ -1759,143 +1988,198 @@ class _HallTableChips extends StatelessWidget {
   final ValueChanged<String?> onTableChanged;
   final String? allowOccupiedTableId;
 
+  /// Optional field shown beside the table dropdown (e.g. customer name).
+  final Widget? besideTable;
+
   @override
   Widget build(BuildContext context) {
     final activeHalls = floor.halls.where((h) => h.active).toList();
-    final hallId = selectedHallId ?? (activeHalls.isEmpty ? null : activeHalls.first.id);
+    final hallId =
+        selectedHallId ?? (activeHalls.isEmpty ? null : activeHalls.first.id);
     final tables = floor.tablesForHall(hallId, activeOnly: true);
 
     if (activeHalls.isEmpty) {
       return const Text(
         'No halls configured. Add halls & tables in Admin → Tables.',
-        style: TextStyle(fontFamily: 'Inter', color: AppColors.danger, fontSize: 13),
+        style: TextStyle(
+          fontFamily: 'Inter',
+          color: AppColors.danger,
+          fontSize: 13,
+        ),
       );
     }
 
     if (selectedHallId == null && hallId != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => onHallChanged(hallId));
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => onHallChanged(hallId),
+      );
     }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            const Text(
-              'Hall',
-              style: TextStyle(
-                fontFamily: 'Inter',
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textMuted,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final hall in activeHalls)
-                    Material(
-                      color: hall.id == hallId ? AppColors.text : AppColors.surface,
-                      borderRadius: BorderRadius.circular(14),
-                      child: InkWell(
-                        onTap: () => onHallChanged(hall.id),
-                        borderRadius: BorderRadius.circular(14),
-                        child: Container(
-                          height: 28,
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: hall.id == hallId ? AppColors.text : AppColors.borderStrong,
-                            ),
-                          ),
-                          child: Text(
-                            hall.name,
-                            style: TextStyle(
-                              fontFamily: 'Inter',
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: hall.id == hallId ? Colors.white : const Color(0xFF3F3F46),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ],
+        const Text(
+          'Hall and free table',
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: AppColors.textMuted,
+          ),
         ),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
           runSpacing: 8,
           children: [
-            for (final table in tables)
-              Builder(
-                builder: (context) {
-                  final locked = table.occupied &&
-                      table.id != allowOccupiedTableId &&
-                      table.occupiedByOrderId != allowOccupiedTableId;
-                  final selected = table.id == selectedTableId;
-                  return Material(
-                    color: selected
-                        ? AppColors.primary
-                        : locked
-                            ? AppColors.background
-                            : AppColors.surface,
-                    borderRadius: BorderRadius.circular(8),
-                    child: InkWell(
-                      onTap: locked ? null : () => onTableChanged(table.id),
-                      borderRadius: BorderRadius.circular(8),
-                      child: Container(
-                        height: 40,
-                        constraints: const BoxConstraints(minWidth: 52),
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: selected
-                                ? AppColors.primary
-                                : AppColors.borderStrong,
-                          ),
-                        ),
-                        child: Text(
-                          table.name,
-                          style: TextStyle(
-                            fontFamily: 'Inter',
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: selected
-                                ? Colors.white
-                                : locked
-                                    ? const Color(0xFFA1A1AA)
-                                    : AppColors.text,
-                            decoration: locked ? TextDecoration.lineThrough : null,
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                },
+            for (final hall in activeHalls)
+              _CompactChip(
+                label: hall.name,
+                selected: hall.id == hallId,
+                height: 32,
+                radius: 16,
+                selectedBg: AppColors.text,
+                selectedFg: Colors.white,
+                onTap: () => onHallChanged(hall.id),
               ),
           ],
         ),
-        const SizedBox(height: 6),
-        const Text(
-          'Occupied tables are locked until their order is paid.',
-          style: TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 12,
-            color: AppColors.textSubtle,
+        const SizedBox(height: 8),
+        Builder(
+          builder: (context) {
+            final freeOrAllowed = tables.where((t) {
+              final locked =
+                  t.occupied &&
+                  t.id != allowOccupiedTableId &&
+                  t.occupiedByOrderId != allowOccupiedTableId;
+              return !locked;
+            }).toList();
+            final value = freeOrAllowed.any((t) => t.id == selectedTableId)
+                ? selectedTableId
+                : null;
+            final tableField = DropdownButtonFormField<String>(
+              value: value,
+              isExpanded: true,
+              style: const TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: AppColors.text,
+              ),
+              decoration: _cartFieldDecoration(
+                labelText: 'Table',
+                hintText: freeOrAllowed.isEmpty
+                    ? 'No free tables'
+                    : 'Select table',
+              ),
+              items: [
+                for (final table in freeOrAllowed)
+                  DropdownMenuItem(
+                    value: table.id,
+                    child: Text(
+                      table.name,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontFamily: 'Inter',
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+              ],
+              onChanged: freeOrAllowed.isEmpty
+                  ? null
+                  : (id) {
+                      if (id != null) onTableChanged(id);
+                    },
+            );
+            if (besideTable == null) return tableField;
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(flex: 2, child: tableField),
+                const SizedBox(width: 8),
+                Expanded(flex: 3, child: besideTable!),
+              ],
+            );
+          },
+        ),
+        if (tables.every(
+          (t) =>
+              t.occupied &&
+              t.id != allowOccupiedTableId &&
+              t.occupiedByOrderId != allowOccupiedTableId,
+        )) ...[
+          const SizedBox(height: 6),
+          const Text(
+            'All tables in this hall are occupied',
+            style: TextStyle(
+              fontFamily: 'Inter',
+              fontSize: 11,
+              color: AppColors.textSubtle,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Chip that hugs its label — avoids Container+alignment expanding to Wrap max width.
+class _CompactChip extends StatelessWidget {
+  const _CompactChip({
+    required this.label,
+    required this.selected,
+    required this.height,
+    required this.radius,
+    required this.selectedBg,
+    required this.selectedFg,
+    this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final double height;
+  final double radius;
+  final Color selectedBg;
+  final Color selectedFg;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? selectedBg : AppColors.surface,
+      borderRadius: BorderRadius.circular(radius),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(radius),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: height),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(radius),
+              border: Border.all(
+                color: selected ? selectedBg : AppColors.borderStrong,
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Center(
+                widthFactor: 1,
+                heightFactor: 1,
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: selected ? selectedFg : AppColors.text,
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
-      ],
+      ),
     );
   }
 }
@@ -2183,11 +2467,19 @@ class _WaiterSideCart extends StatelessWidget {
             TextField(
               controller: table,
               maxLength: ValidationLimits.tableNumber,
-              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9\- +]'))],
-              decoration: InputDecoration(
-                labelText: orderType == OrderType.delivery ? 'Address / phone' : 'Ref',
+              inputFormatters: [
+                FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9\- +]')),
+              ],
+              style: const TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 15,
+                fontWeight: FontWeight.w500,
+              ),
+              decoration: _cartFieldDecoration(
+                labelText: orderType == OrderType.delivery
+                    ? 'Address / phone'
+                    : 'Ref',
                 hintText: 'Optional',
-                counterText: '',
               ),
             ),
           const SizedBox(height: 10),
@@ -2196,12 +2488,16 @@ class _WaiterSideCart extends StatelessWidget {
                 ? const Center(
                     child: Text(
                       'Tap items to add them',
-                      style: TextStyle(fontFamily: 'Inter', color: AppColors.textSubtle),
+                      style: TextStyle(
+                        fontFamily: 'Inter',
+                        color: AppColors.textSubtle,
+                      ),
                     ),
                   )
                 : ListView.separated(
                     itemCount: cart.length,
-                    separatorBuilder: (_, __) => const Divider(height: 16, color: Color(0xFFF0EEEA)),
+                    separatorBuilder: (_, __) =>
+                        const Divider(height: 16, color: Color(0xFFF0EEEA)),
                     itemBuilder: (context, i) {
                       final line = cart[i];
                       final variantBit = line.variant?.name;
@@ -2225,10 +2521,17 @@ class _WaiterSideCart extends StatelessWidget {
                                   : '${line.product.name} · $variantBit',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontFamily: 'Inter', fontSize: 14),
+                              style: const TextStyle(
+                                fontFamily: 'Inter',
+                                fontSize: 14,
+                              ),
                             ),
                           ),
-                          MoneyText(line.lineTotalCents, currency: currency, fontSize: 14),
+                          MoneyText(
+                            line.lineTotalCents,
+                            currency: currency,
+                            fontSize: 14,
+                          ),
                         ],
                       );
                     },
@@ -2239,14 +2542,16 @@ class _WaiterSideCart extends StatelessWidget {
             style: FilledButton.styleFrom(
               minimumSize: const Size.fromHeight(56),
               backgroundColor: AppColors.primary,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
             ),
             child: Text(
               submitting
                   ? 'Placing…'
                   : cart.isEmpty
-                      ? 'Select items'
-                      : 'Place order · ${Money.format(total, currency)}',
+                  ? 'Select items'
+                  : 'Place order · ${Money.format(total, currency)}',
               style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
             ),
           ),
@@ -2325,14 +2630,19 @@ class _WaiterPhoneCart extends StatelessWidget {
                   ),
                 ),
                 TextButton(
-                  onPressed: cart.isEmpty && customer.text.isEmpty ? null : onClear,
+                  onPressed: cart.isEmpty && customer.text.isEmpty
+                      ? null
+                      : onClear,
                   style: TextButton.styleFrom(
                     foregroundColor: AppColors.danger,
                     minimumSize: const Size(0, 40),
                   ),
                   child: const Text(
                     'Clear',
-                    style: TextStyle(fontFamily: 'Inter', fontWeight: FontWeight.w600),
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ],
@@ -2370,35 +2680,46 @@ class _WaiterPhoneCart extends StatelessWidget {
                     selectedTableId: selectedTableId,
                     onHallChanged: onHallChanged,
                     onTableChanged: onTableChanged,
+                    besideTable: _cartCustomerField(customer),
                   )
                 else
-                  TextField(
-                    controller: table,
-                    maxLength: ValidationLimits.tableNumber,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9\- +]')),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: table,
+                          maxLength: ValidationLimits.tableNumber,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.allow(
+                              RegExp(r'[A-Za-z0-9\- +]'),
+                            ),
+                          ],
+                          style: const TextStyle(
+                            fontFamily: 'Inter',
+                            fontSize: 15,
+                            fontWeight: FontWeight.w500,
+                          ),
+                          decoration: _cartFieldDecoration(
+                            labelText: orderType == OrderType.delivery
+                                ? 'Address / phone'
+                                : 'Ref',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(flex: 3, child: _cartCustomerField(customer)),
                     ],
-                    decoration: InputDecoration(
-                      labelText: orderType == OrderType.delivery ? 'Address / phone' : 'Ref',
-                      counterText: '',
-                    ),
                   ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: customer,
-                  maxLength: ValidationLimits.orderNote,
-                  decoration: const InputDecoration(
-                    labelText: 'Customer name (optional)',
-                    hintText: 'e.g. Ali',
-                    counterText: '',
-                  ),
-                ),
                 const SizedBox(height: 8),
                 for (final line in cart)
                   Container(
                     padding: const EdgeInsets.symmetric(vertical: 10),
                     decoration: const BoxDecoration(
-                      border: Border(bottom: BorderSide(color: Color(0xFFF0EEEA))),
+                      border: Border(
+                        bottom: BorderSide(color: Color(0xFFF0EEEA)),
+                      ),
                     ),
                     child: Row(
                       children: [
@@ -2416,7 +2737,10 @@ class _WaiterPhoneCart extends StatelessWidget {
                               ),
                               Text(
                                 line.variant == null
-                                    ? Money.format(line.unitPriceCents, currency)
+                                    ? Money.format(
+                                        line.unitPriceCents,
+                                        currency,
+                                      )
                                     : '${line.variant!.name} · ${Money.format(line.unitPriceCents, currency)}',
                                 style: const TextStyle(
                                   fontFamily: 'Inter',
@@ -2458,7 +2782,12 @@ class _WaiterPhoneCart extends StatelessWidget {
                         ),
                       ),
                     ),
-                    MoneyText(total, currency: currency, fontSize: 14, fontWeight: FontWeight.w700),
+                    MoneyText(
+                      total,
+                      currency: currency,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ],
                 ),
                 const SizedBox(height: 8),
@@ -2467,11 +2796,18 @@ class _WaiterPhoneCart extends StatelessWidget {
                   style: FilledButton.styleFrom(
                     minimumSize: const Size.fromHeight(56),
                     backgroundColor: AppColors.primary,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
                   ),
                   child: Text(
-                    submitting ? 'Placing…' : 'Place order · prints kitchen ticket',
-                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+                    submitting
+                        ? 'Placing…'
+                        : 'Place order · prints kitchen ticket',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 16,
+                    ),
                   ),
                 ),
               ],

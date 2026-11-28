@@ -92,6 +92,14 @@ final ordersProvider = StreamProvider<List<Order>>((ref) {
   return ref.watch(localDbProvider).watchOrders();
 });
 
+final ingredientsProvider = StreamProvider<List<Ingredient>>((ref) {
+  return ref.watch(localDbProvider).watchIngredients();
+});
+
+final recipesProvider = StreamProvider<List<Recipe>>((ref) {
+  return ref.watch(localDbProvider).watchRecipes();
+});
+
 final pendingCountProvider = StreamProvider<int>((ref) {
   return ref.watch(localDbProvider).watchPendingCount();
 });

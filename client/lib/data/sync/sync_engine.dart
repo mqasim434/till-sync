@@ -255,9 +255,33 @@ class SyncEngine {
         }
       case 'stock.updated':
         final id = decoded['product_id'] as String?;
-        final qty = decoded['new_qty'] as int?;
+        final qty = (decoded['new_qty'] as num?)?.toInt();
         if (id != null && qty != null) {
           unawaited(db.updateStockQty(id, qty));
+        }
+      case 'ingredients.updated':
+        final list = decoded['ingredients'] as List<dynamic>? ?? [];
+        unawaited(
+          db.replaceIngredients(
+            list.map((e) => Ingredient.fromJson(e as Map<String, dynamic>)).toList(),
+          ),
+        );
+      case 'ingredient.stock.updated':
+        final ingId = decoded['ingredient_id'] as String?;
+        final ingQty = (decoded['new_qty'] as num?)?.toDouble();
+        if (ingId != null && ingQty != null) {
+          unawaited(db.updateIngredientQty(ingId, ingQty));
+        }
+      case 'recipes.updated':
+        final productId = decoded['product_id'] as String?;
+        final recipesJson = decoded['recipes'] as List<dynamic>? ?? [];
+        if (productId != null) {
+          unawaited(
+            db.replaceRecipesForProduct(
+              productId,
+              recipesJson.map((e) => Recipe.fromJson(e as Map<String, dynamic>)).toList(),
+            ),
+          );
         }
       case 'order.created':
       case 'order.updated':
@@ -309,6 +333,14 @@ class SyncEngine {
       try {
         final cats = await api.fetchCategories();
         await db.replaceCategories(cats);
+      } catch (_) {}
+      try {
+        final ings = await api.fetchIngredients(includeInactive: true);
+        await db.replaceIngredients(ings);
+      } catch (_) {}
+      try {
+        final recipes = await api.fetchAllRecipes();
+        await db.replaceRecipes(recipes);
       } catch (_) {}
       try {
         final floor = await api.fetchFloor();
