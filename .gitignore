@@ -23,6 +23,7 @@ client/macos/Flutter/ephemeral/
 client/linux/flutter/ephemeral/
 client/windows/flutter/ephemeral/
 client/.metadata
+client/tillsync-design
 
 # OS
 .DS_Store

@@ -1,0 +1,22 @@
+---
+description: TillSync UI redesign — Ink and Ember visual spec only
+alwaysApply: true
+---
+
+# TillSync UI redesign
+
+We are redesigning the UI of TillSync (Flutter). The design spec is `client/tillsync-design/DESIGN.md` and the reference screens are in `client/tillsync-design/screens/`.
+
+## Rules
+
+- **UI only.** Do not change business logic, providers/state, Drift tables, outbox, REST/WebSocket sync, printing, pairing or routing behaviour.
+- The HTML files are a visual spec. Read inline styles for exact sizes, colors, radius and spacing. Ignore `dc-import`, `sc-for`, `sc-if`, `{{ }}` and the `x-dc` script block.
+- Sample data in the HTML is placeholder. Bind to the app's real data.
+- Use the tokens in `lib/ui/theme/` (`AppColors`, theme). Never hardcode a new color.
+- Inter is bundled as an asset (offline). Use tabular figures for all money.
+- Min touch target 44. Keep existing keys and widget tests passing.
+- Work only on the screen named in the current prompt. After each change, list the files changed.
+
+## Suggested order
+
+See `client/tillsync-design/CURSOR_PROMPTS.md`.
