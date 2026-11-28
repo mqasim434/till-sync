@@ -10,7 +10,8 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../../domain/models/models.dart';
 import '../../domain/validation_limits.dart';
 import '../../providers.dart';
-import '../../theme/app_theme.dart';
+import '../../ui/theme/app_colors.dart';
+import '../../ui/widgets/page_header.dart';
 import '../shared_widgets/app_logo.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -180,7 +181,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     if (bytes == null || bytes.isEmpty) return;
     setState(() => _qrBusy = true);
     try {
-      // Thermal printers only rasterize PNG — convert JPG/WEBP before upload.
       final png = await _toPngBytes(bytes);
       final saved = await ref.read(apiClientProvider).uploadBankQr(
             bytes: png,
@@ -228,6 +228,51 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
+  void _markDirty() => setState(() => _dirty = true);
+
+  List<String> get _changedLabels {
+    final s = _loaded;
+    if (s == null) return const ['Settings'];
+    final labels = <String>[];
+    if (_name.text.trim() != s.restaurantName) labels.add('Restaurant name');
+    if (_phone.text.trim() != s.contactPhone) labels.add('Contact phone');
+    if (_address.text.trim() != s.address) labels.add('Address');
+    if (_currency != s.currency) labels.add('Currency');
+    final taxPercent = s.taxBps / 100;
+    final taxText = taxPercent == taxPercent.roundToDouble()
+        ? taxPercent.toStringAsFixed(0)
+        : taxPercent.toStringAsFixed(2);
+    if (_tax.text.trim() != taxText) labels.add('Tax rate');
+    if (_serviceMode != s.serviceChargeMode) labels.add('Service charge mode');
+    final servicePercent = s.serviceChargeBps / 100;
+    final serviceText = servicePercent == servicePercent.roundToDouble()
+        ? servicePercent.toStringAsFixed(0)
+        : servicePercent.toStringAsFixed(2);
+    if (_serviceMode == ServiceChargeMode.fixed && _servicePercent.text.trim() != serviceText) {
+      labels.add('Service charge');
+    }
+    final configured = s.customerPrinter.trim().isNotEmpty ? s.customerPrinter.trim() : _autoSelectedPrinter;
+    if ((_selectedPrinter ?? '') != (configured ?? '')) labels.add('Printer');
+    return labels.isEmpty ? const ['Settings'] : labels;
+  }
+
+  InputDecoration _fieldDecoration({String? hint}) {
+    return InputDecoration(
+      hintText: hint,
+      counterText: '',
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: AppColors.borderStrong),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: AppColors.primary, width: 2),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator());
@@ -241,122 +286,174 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final q = widget.query.toLowerCase();
     bool show(String label) => q.isEmpty || label.toLowerCase().contains(q);
 
-    return Stack(
+    final branding = show('branding') || show('restaurant') || show('contact') || show('address') || q.isEmpty
+        ? _brandingCard()
+        : null;
+    final payments = show('currency') || show('tax') || show('service') || show('payment') || q.isEmpty
+        ? _paymentsCard()
+        : null;
+    final printer = show('printer') || show('receipt') || show('qr') || q.isEmpty ? _printerCard() : null;
+    final network = show('network') || show('pairing') || q.isEmpty ? _networkCard(pairing) : null;
+    final backup = show('backup') || q.isEmpty ? _backupCard(settings?.lastSnapshotAt) : null;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text('System Configuration', style: TextStyle(fontSize: 36, fontWeight: FontWeight.w700, letterSpacing: -0.72)),
-              const SizedBox(height: 8),
-              const Text("Manage your restaurant terminal's core settings.", style: TextStyle(color: TillColors.muted, fontSize: 16)),
-              const SizedBox(height: 24),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final two = constraints.maxWidth >= 900;
-                    final cards = [
-                      if (show('branding') || show('restaurant') || show('contact') || show('address') || q.isEmpty) _brandingCard(),
-                      if (show('currency') || show('tax') || show('service') || show('payment') || q.isEmpty) _paymentsCard(),
-                      if (show('printer') || show('receipt') || show('qr') || q.isEmpty) _printerCard(),
-                      if (show('network') || show('pairing') || q.isEmpty) _networkCard(pairing),
-                      if (show('backup') || q.isEmpty) _backupCard(settings?.lastSnapshotAt),
-                    ];
-                    if (two) {
-                      return GridView.count(
-                        crossAxisCount: 2,
-                        crossAxisSpacing: 16,
-                        mainAxisSpacing: 16,
-                        childAspectRatio: 1.15,
-                        children: cards,
-                      );
-                    }
-                    return ListView.separated(
-                      itemCount: cards.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 16),
-                      itemBuilder: (_, i) => cards[i],
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
+        const PageHeader(
+          title: 'Settings',
+          subtitle: 'Restaurant details, billing rules, printing and pairing for this terminal.',
         ),
-        if (_dirty)
-          Positioned(
-            right: 24,
-            bottom: 24,
-            child: Material(
-              elevation: 4,
-              borderRadius: BorderRadius.circular(12),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Row(
+        Expanded(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(24, 0, 24, _dirty ? 8 : 24),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final wide = constraints.maxWidth >= 880;
+                final pairs = <Widget>[
+                  if (branding != null) branding,
+                  if (payments != null) payments,
+                  if (printer != null) printer,
+                  if (network != null) network,
+                ];
+                return ListView(
                   children: [
-                    const Text('Unsaved changes'),
-                    const SizedBox(width: 12),
-                    OutlinedButton(onPressed: _load, child: const Text('Discard')),
-                    const SizedBox(width: 8),
-                    FilledButton(onPressed: _save, child: const Text('Save Configuration')),
+                    if (wide)
+                      for (var i = 0; i < pairs.length; i += 2) ...[
+                        IntrinsicHeight(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Expanded(child: pairs[i]),
+                              if (i + 1 < pairs.length) ...[
+                                const SizedBox(width: 16),
+                                Expanded(child: pairs[i + 1]),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                      ]
+                    else
+                      for (final card in pairs) ...[
+                        card,
+                        const SizedBox(height: 16),
+                      ],
+                    if (backup != null) backup,
+                    if (_dirty) const SizedBox(height: 8),
                   ],
-                ),
-              ),
+                );
+              },
             ),
           ),
+        ),
+        if (_dirty) _unsavedBar(),
       ],
     );
   }
 
+  Widget _unsavedBar() {
+    final labels = _changedLabels;
+    final summary = labels.length == 1
+        ? '1 unsaved change · ${labels.first}'
+        : '${labels.length} unsaved changes · ${labels.take(3).join(', ')}';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(18, 12, 12, 12),
+        decoration: BoxDecoration(
+          color: AppColors.ink,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              summary,
+              style: const TextStyle(fontFamily: 'Inter', fontSize: 14, color: AppColors.surface),
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton(
+              onPressed: _load,
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(0, 40),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                foregroundColor: AppColors.surface,
+                side: BorderSide(color: AppColors.surface.withValues(alpha: 0.25)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              child: const Text(
+                'Discard',
+                style: TextStyle(fontFamily: 'Inter', fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+            ),
+            FilledButton(
+              onPressed: _save,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 40),
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                backgroundColor: AppColors.primary,
+                foregroundColor: AppColors.surface,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              child: const Text(
+                'Save changes',
+                style: TextStyle(fontFamily: 'Inter', fontSize: 13, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _brandingCard() {
-    return _card(
-      icon: Icons.storefront_outlined,
-      title: 'Restaurant Branding',
+    return _SettingsCard(
+      title: 'Restaurant branding',
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const Row(
             children: [
-              AppLogo(size: 72),
-              SizedBox(width: 12),
+              AppLogo(size: 64),
+              SizedBox(width: 14),
               Expanded(
                 child: Text(
-                  'Logo prints on 80mm customer receipts (from assets/logo-transparent.png, 60% size).',
-                  style: TextStyle(color: TillColors.muted, fontSize: 12, height: 1.35),
+                  'Prints on 80 mm customer receipts at 60% width.',
+                  style: TextStyle(fontFamily: 'Inter', fontSize: 12, color: AppColors.textSubtle),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
+          _label('Restaurant name'),
           TextField(
             controller: _name,
-            onChanged: (_) => setState(() => _dirty = true),
+            onChanged: (_) => _markDirty(),
             maxLength: ValidationLimits.restaurantName,
-            decoration: const InputDecoration(labelText: 'Restaurant Name', counterText: ''),
+            decoration: _fieldDecoration(),
+            style: const TextStyle(fontFamily: 'Inter', fontSize: 14),
           ),
           const SizedBox(height: 12),
+          _label('Contact phone'),
           TextField(
             controller: _phone,
-            onChanged: (_) => setState(() => _dirty = true),
+            onChanged: (_) => _markDirty(),
             keyboardType: TextInputType.phone,
             maxLength: ValidationLimits.contactPhone,
-            decoration: const InputDecoration(
-              labelText: 'Contact phone',
-              hintText: '03296363486',
-              counterText: '',
-            ),
+            decoration: _fieldDecoration(hint: '0329 6363486'),
+            style: const TextStyle(fontFamily: 'Inter', fontSize: 14),
           ),
           const SizedBox(height: 12),
+          _label('Address on receipt'),
           TextField(
             controller: _address,
-            onChanged: (_) => setState(() => _dirty = true),
+            onChanged: (_) => _markDirty(),
             maxLines: 2,
             maxLength: ValidationLimits.restaurantAddress,
-            decoration: const InputDecoration(
-              labelText: 'Address (on receipt)',
-              hintText: 'Near askari bank Burj Usman plaza Daulat Nagar',
-              counterText: '',
-            ),
+            decoration: _fieldDecoration(),
+            style: const TextStyle(fontFamily: 'Inter', fontSize: 14),
           ),
         ],
       ),
@@ -364,72 +461,101 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Widget _paymentsCard() {
-    return _card(
-      icon: Icons.payments_outlined,
-      title: 'Currency, Tax & Service',
+    return _SettingsCard(
+      title: 'Currency, tax and service',
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          DropdownButtonFormField<String>(
-            value: _currency,
-            decoration: const InputDecoration(labelText: 'Currency'),
-            items: [
-              for (final code in _currencies)
-                DropdownMenuItem(value: code, child: Text('$code (${Money.symbols[code] ?? code})')),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _label('Currency'),
+                    DropdownButtonFormField<String>(
+                      value: _currency,
+                      decoration: _fieldDecoration(),
+                      items: [
+                        for (final code in _currencies)
+                          DropdownMenuItem(
+                            value: code,
+                            child: Text('$code (${Money.symbols[code] ?? code})'),
+                          ),
+                      ],
+                      onChanged: (v) {
+                        if (v == null) return;
+                        setState(() {
+                          _currency = v;
+                          _dirty = true;
+                        });
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _label('Tax rate'),
+                    TextField(
+                      controller: _tax,
+                      onChanged: (_) => _markDirty(),
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: _fieldDecoration().copyWith(suffixText: '%'),
+                      style: const TextStyle(fontFamily: 'Inter', fontSize: 14),
+                    ),
+                  ],
+                ),
+              ),
             ],
-            onChanged: (v) {
-              if (v == null) return;
-              setState(() {
-                _currency = v;
-                _dirty = true;
-              });
-            },
           ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _tax,
-            onChanged: (_) => setState(() => _dirty = true),
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(
-              labelText: 'Tax amount',
-              suffixText: '%',
-              helperText: 'Default is 0%. Applied to the order subtotal.',
-            ),
-          ),
-          const SizedBox(height: 16),
-          const Text('Service charges', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
           const SizedBox(height: 8),
-          SegmentedButton<ServiceChargeMode>(
-            segments: const [
-              ButtonSegment(value: ServiceChargeMode.manual, label: Text('Manual'), icon: Icon(Icons.edit_outlined, size: 16)),
-              ButtonSegment(value: ServiceChargeMode.fixed, label: Text('Fixed %'), icon: Icon(Icons.percent, size: 16)),
+          const Text(
+            'Tax is applied to the items subtotal. 0% hides the tax line on receipts.',
+            style: TextStyle(fontFamily: 'Inter', fontSize: 12, color: AppColors.textSubtle),
+          ),
+          const SizedBox(height: 14),
+          _label('Service charge mode'),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: _ModeTile(
+                  title: 'Manual',
+                  hint: 'Counter types the amount on each bill',
+                  selected: _serviceMode == ServiceChargeMode.manual,
+                  onTap: () => setState(() {
+                    _serviceMode = ServiceChargeMode.manual;
+                    _dirty = true;
+                  }),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _ModeTile(
+                  title: 'Fixed %',
+                  hint: 'Prefills the charge, still editable',
+                  selected: _serviceMode == ServiceChargeMode.fixed,
+                  onTap: () => setState(() {
+                    _serviceMode = ServiceChargeMode.fixed;
+                    _dirty = true;
+                  }),
+                ),
+              ),
             ],
-            selected: {_serviceMode},
-            onSelectionChanged: (set) {
-              setState(() {
-                _serviceMode = set.first;
-                _dirty = true;
-              });
-            },
-          ),
-          const SizedBox(height: 8),
-          Text(
-            _serviceMode == ServiceChargeMode.manual
-                ? 'Staff enter a service charge amount on each order (desktop and tablet).'
-                : 'Service charge is calculated automatically as a percent of the bill subtotal.',
-            style: const TextStyle(color: TillColors.muted, fontSize: 12, height: 1.35),
           ),
           if (_serviceMode == ServiceChargeMode.fixed) ...[
             const SizedBox(height: 12),
+            _label('Fixed service charge'),
             TextField(
               controller: _servicePercent,
-              onChanged: (_) => setState(() => _dirty = true),
+              onChanged: (_) => _markDirty(),
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(
-                labelText: 'Service charge',
-                suffixText: '%',
-                helperText: 'Percent of order subtotal. Applied on admin and waiter carts.',
-              ),
+              decoration: _fieldDecoration().copyWith(suffixText: '%'),
+              style: const TextStyle(fontFamily: 'Inter', fontSize: 14),
             ),
           ],
         ],
@@ -439,24 +565,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   Widget _printerCard() {
     final printerValue = _printerNames.contains(_selectedPrinter) ? _selectedPrinter : null;
-    return _card(
-      icon: Icons.print_outlined,
-      title: 'Printer & Receipt QR',
+    final ready = printerValue != null && printerValue.isNotEmpty;
+    return _SettingsCard(
+      title: 'Printer and payment QR',
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
-            'Pick the POS thermal printer below (not Print to PDF). Kitchen tickets print on place/edit; the customer bill prints from Order booth.',
-            style: TextStyle(color: TillColors.muted, fontSize: 13, height: 1.35),
-          ),
-          const SizedBox(height: 12),
+          _label('Receipt printer'),
           DropdownButtonFormField<String>(
             value: printerValue,
             isExpanded: true,
-            decoration: const InputDecoration(
-              labelText: 'Receipt printer',
-              helperText: 'Save settings after changing',
-            ),
+            decoration: _fieldDecoration(),
             items: [
               for (final name in _printerNames)
                 DropdownMenuItem(value: name, child: Text(name, overflow: TextOverflow.ellipsis)),
@@ -470,80 +589,116 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             const SizedBox(height: 6),
             Text(
               'Auto-detected: $_autoSelectedPrinter',
-              style: const TextStyle(color: TillColors.muted, fontSize: 12),
+              style: const TextStyle(fontFamily: 'Inter', fontSize: 12, color: AppColors.textSubtle),
             ),
           ],
-          const SizedBox(height: 16),
-          const Text('Bank payment QR', style: TextStyle(fontWeight: FontWeight.w700)),
-          const SizedBox(height: 4),
-          const Text(
-            'Upload your bank / JazzCash / Easypaisa QR. If set, it prints large at the bottom of the customer bill for easy scanning. Leave empty to hide it.',
-            style: TextStyle(color: TillColors.muted, fontSize: 12, height: 1.35),
-          ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 120,
-                height: 120,
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  border: Border.all(color: const Color(0x80C6C6CD)),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: _bankQrBytes == null
-                    ? const Center(
-                        child: Icon(Icons.qr_code_2, size: 40, color: TillColors.muted),
-                      )
-                    : Image.memory(_bankQrBytes!, fit: BoxFit.contain),
-              ),
-              const SizedBox(width: 12),
+              Icon(Icons.circle, size: 8, color: ready ? AppColors.success : AppColors.textSubtle),
+              const SizedBox(width: 8),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    FilledButton.tonalIcon(
-                      onPressed: _qrBusy ? null : _pickBankQr,
-                      icon: _qrBusy
-                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                          : const Icon(Icons.upload_file, size: 18),
-                      label: Text(_bankQrBytes == null ? 'Upload bank QR' : 'Replace bank QR'),
-                    ),
-                    if (_bankQrBytes != null) ...[
-                      const SizedBox(height: 8),
-                      OutlinedButton.icon(
-                        onPressed: _qrBusy ? null : _clearBankQr,
-                        icon: const Icon(Icons.delete_outline, size: 18),
-                        label: const Text('Remove QR'),
-                      ),
-                    ],
-                  ],
+                child: Text(
+                  ready ? 'Ready' : 'No printer selected',
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 13,
+                    color: ready ? AppColors.successText : AppColors.textSubtle,
+                  ),
+                ),
+              ),
+              OutlinedButton(
+                onPressed: () async {
+                  try {
+                    if (_dirty) await _save();
+                    final result = await ref.read(apiClientProvider).testPrint();
+                    if (!mounted) return;
+                    final printer = result['printer'] ?? _selectedPrinter ?? 'printer';
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Test print sent to $printer')),
+                    );
+                  } catch (e) {
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Test print: $e')));
+                  }
+                },
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 38),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  side: const BorderSide(color: AppColors.borderStrong),
+                  foregroundColor: AppColors.text,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                child: const Text(
+                  'Test print',
+                  style: TextStyle(fontFamily: 'Inter', fontSize: 13, fontWeight: FontWeight.w600),
                 ),
               ),
             ],
           ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              onPressed: () async {
-                try {
-                  if (_dirty) await _save();
-                  final result = await ref.read(apiClientProvider).testPrint();
-                  if (!mounted) return;
-                  final printer = result['printer'] ?? _selectedPrinter ?? 'printer';
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Test print sent to $printer')),
-                  );
-                } catch (e) {
-                  if (!mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Test print: $e')));
-                }
-              },
-              icon: const Icon(Icons.print, size: 16),
-              label: const Text('Test print'),
-            ),
+          const SizedBox(height: 14),
+          const Divider(height: 1, color: AppColors.border),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.borderStrong),
+                  color: AppColors.surface,
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: _bankQrBytes == null
+                    ? const Center(
+                        child: Text(
+                          'No QR',
+                          style: TextStyle(fontFamily: 'Inter', fontSize: 11, color: AppColors.textSubtle),
+                        ),
+                      )
+                    : Image.memory(_bankQrBytes!, fit: BoxFit.contain),
+              ),
+              const SizedBox(width: 14),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Bank / wallet QR',
+                      style: TextStyle(fontFamily: 'Inter', fontSize: 14, fontWeight: FontWeight.w700),
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      'Printed under the total so customers can pay by app.',
+                      style: TextStyle(fontFamily: 'Inter', fontSize: 12, color: AppColors.textSubtle),
+                    ),
+                  ],
+                ),
+              ),
+              OutlinedButton(
+                onPressed: _qrBusy ? null : _pickBankQr,
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 38),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  side: const BorderSide(color: AppColors.borderStrong),
+                  foregroundColor: AppColors.text,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                child: Text(
+                  _bankQrBytes == null ? 'Upload QR' : 'Replace QR',
+                  style: const TextStyle(fontFamily: 'Inter', fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+              ),
+              if (_bankQrBytes != null) ...[
+                const SizedBox(width: 8),
+                IconButton(
+                  tooltip: 'Remove QR',
+                  onPressed: _qrBusy ? null : _clearBankQr,
+                  icon: const Icon(Icons.delete_outline, color: AppColors.danger),
+                ),
+              ],
+            ],
           ),
         ],
       ),
@@ -552,25 +707,61 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   Widget _networkCard(String pairing) {
     final hostId = _loaded?.hostId;
-    final shortId = (hostId != null && hostId.length >= 4)
-        ? hostId.substring(hostId.length - 4)
-        : hostId;
-    return _card(
-      icon: Icons.wifi_tethering,
-      title: 'Network & Pairing',
+    final shortId = (hostId != null && hostId.length >= 8)
+        ? 'ts-${hostId.substring(hostId.length - 6)}'
+        : (hostId ?? '—');
+    final lan = _loaded == null ? '—' : '${_loaded!.lanIp}:${_loaded!.port}';
+
+    return _SettingsCard(
+      title: 'Network and pairing',
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _kv('Host LAN IP', _loaded?.lanIp ?? '—'),
-          _kv('Port', '${_loaded?.port ?? 3000}'),
-          if (shortId != null && shortId.isNotEmpty) _kv('Host ID', '…$shortId'),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (pairing.isNotEmpty)
+                Container(
+                  width: 132,
+                  height: 132,
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: QrImageView(data: pairing, size: 116),
+                )
+              else
+                Container(
+                  width: 132,
+                  height: 132,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: const Text(
+                    'Offline',
+                    style: TextStyle(fontFamily: 'Inter', color: AppColors.textSubtle),
+                  ),
+                ),
+              const SizedBox(width: 20),
+              Expanded(
+                child: Column(
+                  children: [
+                    _kv('Host ID', shortId),
+                    _kv('LAN address', lan),
+                    _kv('Paired devices', 'See waiter tablets', last: true),
+                  ],
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 12),
-          if (pairing.isNotEmpty) QrImageView(data: pairing, size: 120),
-          Text(
-            pairing.isEmpty
-                ? 'Host offline'
-                : 'First-time tablet setup: scan this QR. After that, tablets rediscover the host automatically when the IP changes.',
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: TillColors.muted, fontSize: 12, height: 1.35),
+          const Text(
+            'Scan from a waiter tablet to pair. If the IP changes, tablets find the host again by its ID.',
+            style: TextStyle(fontFamily: 'Inter', fontSize: 12, color: AppColors.textSubtle),
           ),
         ],
       ),
@@ -578,31 +769,54 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Widget _backupCard(String? last) {
-    final label = last == null ? 'No snapshot yet' : DateFormat('MMM d, hh:mm a').format(DateTime.parse(last).toLocal());
-    return _card(
-      icon: Icons.cloud_outlined,
-      title: 'Data Backup',
-      child: Column(
+    final label = last == null
+        ? 'No snapshot yet'
+        : 'Last backup ${DateFormat('MMM d · h:mm a').format(DateTime.parse(last).toLocal())}';
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
         children: [
-          const Icon(Icons.cloud_upload_outlined, size: 40, color: TillColors.primary),
-          const SizedBox(height: 8),
-          const Text('Last Snapshot'),
-          Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: TillColors.ink),
-              onPressed: () async {
-                try {
-                  await ref.read(apiClientProvider).backupNow();
-                  await _load();
-                } catch (e) {
-                  if (!mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Backup failed: $e')));
-                }
-              },
-              child: const Text('Backup Now'),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Backup',
+                  style: TextStyle(fontFamily: 'Inter', fontSize: 16, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  label,
+                  style: const TextStyle(fontFamily: 'Inter', fontSize: 12, color: AppColors.textSubtle),
+                ),
+              ],
+            ),
+          ),
+          FilledButton(
+            onPressed: () async {
+              try {
+                await ref.read(apiClientProvider).backupNow();
+                await _load();
+              } catch (e) {
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Backup failed: $e')));
+              }
+            },
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(0, 38),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              backgroundColor: AppColors.ink,
+              foregroundColor: AppColors.surface,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            child: const Text(
+              'Back up now',
+              style: TextStyle(fontFamily: 'Inter', fontSize: 13, fontWeight: FontWeight.w600),
             ),
           ),
         ],
@@ -610,36 +824,117 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
-  Widget _kv(String k, String v) {
+  Widget _label(String text) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        children: [
-          Text(k, style: const TextStyle(color: TillColors.muted)),
-          const Spacer(),
-          Text(v, style: const TextStyle(fontWeight: FontWeight.w600)),
-        ],
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Text(
+        text,
+        style: const TextStyle(
+          fontFamily: 'Inter',
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: AppColors.textMuted,
+        ),
       ),
     );
   }
 
-  Widget _card({required IconData icon, required String title, required Widget child}) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: SingleChildScrollView(
+  Widget _kv(String k, String v, {bool last = false}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      decoration: BoxDecoration(
+        border: last ? null : const Border(bottom: BorderSide(color: AppColors.border)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              k,
+              style: const TextStyle(fontFamily: 'Inter', fontSize: 13, color: AppColors.textSubtle),
+            ),
+          ),
+          Text(
+            v,
+            style: const TextStyle(fontFamily: 'Inter', fontSize: 13, fontWeight: FontWeight.w700),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsCard extends StatelessWidget {
+  const _SettingsCard({required this.title, required this.child});
+
+  final String title;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            title,
+            style: const TextStyle(fontFamily: 'Inter', fontSize: 16, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 14),
+          child,
+        ],
+      ),
+    );
+  }
+}
+
+class _ModeTile extends StatelessWidget {
+  const _ModeTile({
+    required this.title,
+    required this.hint,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String title;
+  final String hint;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppColors.primaryTint : AppColors.surface,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: selected ? AppColors.primary : AppColors.borderStrong,
+              width: selected ? 2 : 1,
+            ),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Icon(icon, color: TillColors.primary, size: 20),
-                  const SizedBox(width: 8),
-                  Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-                ],
+              Text(
+                title,
+                style: const TextStyle(fontFamily: 'Inter', fontSize: 14, fontWeight: FontWeight.w700),
               ),
-              const SizedBox(height: 16),
-              child,
+              const SizedBox(height: 4),
+              Text(
+                hint,
+                style: const TextStyle(fontFamily: 'Inter', fontSize: 12, color: AppColors.textSubtle),
+              ),
             ],
           ),
         ),
