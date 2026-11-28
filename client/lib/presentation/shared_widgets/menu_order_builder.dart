@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../domain/floor_selection.dart';
 import '../../domain/models/models.dart';
 import '../../domain/stock_availability.dart';
 import '../../domain/validation_limits.dart';
@@ -2047,13 +2048,14 @@ class _HallTableChips extends StatelessWidget {
         const SizedBox(height: 8),
         Builder(
           builder: (context) {
-            final freeOrAllowed = tables.where((t) {
-              final locked =
-                  t.occupied &&
-                  t.id != allowOccupiedTableId &&
-                  t.occupiedByOrderId != allowOccupiedTableId;
-              return !locked;
-            }).toList();
+            final freeOrAllowed = tables
+                .where(
+                  (t) => isTableSelectable(
+                    t,
+                    allowOccupiedTableId: allowOccupiedTableId,
+                  ),
+                )
+                .toList();
             final value = freeOrAllowed.any((t) => t.id == selectedTableId)
                 ? selectedTableId
                 : null;
@@ -2103,12 +2105,12 @@ class _HallTableChips extends StatelessWidget {
             );
           },
         ),
-        if (tables.every(
-          (t) =>
-              t.occupied &&
-              t.id != allowOccupiedTableId &&
-              t.occupiedByOrderId != allowOccupiedTableId,
-        )) ...[
+        if (tables.isNotEmpty &&
+            selectableTablesForHall(
+              FloorPlan(halls: const [], tables: tables),
+              null,
+              allowOccupiedTableId: allowOccupiedTableId,
+            ).isEmpty) ...[
           const SizedBox(height: 6),
           const Text(
             'All tables in this hall are occupied',
