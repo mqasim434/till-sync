@@ -55,7 +55,8 @@ class _AdminShellState extends ConsumerState<AdminShell> {
       case AdminSection.staff:
         body = const StaffManagementScreen();
       case AdminSection.tables:
-        body = const HallsTablesScreen();
+        hint = 'Search tables or halls…';
+        body = HallsTablesScreen(query: _search);
       case AdminSection.settings:
         hint = 'Search settings…';
         body = SettingsScreen(query: _search);
