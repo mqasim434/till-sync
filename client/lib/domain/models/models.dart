@@ -568,7 +568,7 @@ class HostSettings {
     final network = json['network'] as Map<String, dynamic>? ?? {};
     final backup = json['backup'] as Map<String, dynamic>? ?? {};
     return HostSettings(
-      restaurantName: json['restaurant_name'] as String? ?? 'Jugnoo Sajji',
+      restaurantName: json['restaurant_name'] as String? ?? 'TillSync',
       contactPhone: json['contact_phone'] as String? ?? '',
       address: json['address'] as String? ?? '',
       customerPrinter: json['customer_printer'] as String? ?? '',

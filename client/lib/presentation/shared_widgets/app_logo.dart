@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Brand mark from `assets/logo.png`.
+/// TillSync brand mark (`assets/logo.png`).
 class AppLogo extends StatelessWidget {
   const AppLogo({
     super.key,

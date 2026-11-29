@@ -420,12 +420,9 @@ function seedSettings(): void {
   const insert = db.prepare(
     `INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)`,
   );
-  insert.run('restaurant_name', process.env.LOCATION_NAME ?? 'Jugnoo Sajji');
-  insert.run('contact_phone', '03296363486');
-  insert.run(
-    'address',
-    'Jugnoo Sajji Near askari bank Burj Usman plaza Daulat Nagar',
-  );
+  insert.run('restaurant_name', process.env.LOCATION_NAME ?? 'TillSync');
+  insert.run('contact_phone', '');
+  insert.run('address', '');
   insert.run('customer_printer', process.env.CUSTOMER_PRINTER ?? process.env.PRINTER_INTERFACE ?? '');
   insert.run('kitchen_printer', process.env.KITCHEN_PRINTER ?? process.env.PRINTER_INTERFACE ?? '');
   insert.run('tax_bps', '0');
@@ -433,16 +430,19 @@ function seedSettings(): void {
   insert.run('service_charge_mode', 'manual');
   insert.run('service_charge_bps', '0');
   db.prepare(`UPDATE settings SET value = '0' WHERE key = 'tax_bps' AND value = '800'`).run();
+  // Retire old venue branding defaults.
   db.prepare(
-    `UPDATE settings SET value = 'Jugnoo Sajji' WHERE key = 'restaurant_name' AND value IN ('The Daily Grind', 'TillSync', '')`,
+    `UPDATE settings SET value = 'TillSync'
+     WHERE key = 'restaurant_name'
+       AND (
+         value IN ('The Daily Grind', 'Jugnoo Sajji', 'Jugno Sajji', '')
+         OR lower(value) LIKE '%jugno%'
+       )`,
   ).run();
-  // Fill contact/address if missing or blank from older installs.
   db.prepare(
-    `UPDATE settings SET value = '03296363486' WHERE key = 'contact_phone' AND (value IS NULL OR value = '')`,
-  ).run();
-  db.prepare(
-    `UPDATE settings SET value = 'Jugnoo Sajji Near askari bank Burj Usman plaza Daulat Nagar'
-     WHERE key = 'address' AND (value IS NULL OR value = '')`,
+    `UPDATE settings SET value = ''
+     WHERE key = 'address'
+       AND (value IS NULL OR value = '' OR lower(value) LIKE '%jugno%')`,
   ).run();
 }
 
@@ -1045,11 +1045,9 @@ export const settings = {
   get(): HostSettings {
     const map = settingsMap();
     return {
-      restaurant_name: map.restaurant_name ?? 'Jugnoo Sajji',
-      contact_phone: map.contact_phone ?? '03296363486',
-      address:
-        map.address ??
-        'Jugnoo Sajji Near askari bank Burj Usman plaza Daulat Nagar',
+      restaurant_name: map.restaurant_name ?? 'TillSync',
+      contact_phone: map.contact_phone ?? '',
+      address: map.address ?? '',
       customer_printer: map.customer_printer ?? '',
       kitchen_printer: map.kitchen_printer ?? '',
       tax_bps: Number(map.tax_bps ?? 0),
