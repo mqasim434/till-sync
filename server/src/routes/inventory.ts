@@ -3,7 +3,12 @@ import { z } from 'zod';
 import { ingredients, products, recipes } from '../db/db';
 import { HttpError } from '../middleware/errorHandler';
 import { requireAdmin, requireAuth } from '../middleware/auth';
-import { receiveIngredientStock, setIngredientStock } from '../services/inventoryService';
+import {
+  receiveIngredientStock,
+  receiveProductStock,
+  setIngredientStock,
+  setProductStock,
+} from '../services/inventoryService';
 import { broadcast } from '../ws/broadcast';
 import { Limits } from '../validation/limits';
 
@@ -98,6 +103,38 @@ export const inventoryRoutes: FastifyPluginAsync = async (app) => {
     try {
       const result = setIngredientStock({
         ingredientId: id,
+        stockQty: body.stock_qty,
+        note: body.note,
+      });
+      return reply.send(result);
+    } catch (e) {
+      throw new HttpError(400, e instanceof Error ? e.message : String(e));
+    }
+  });
+
+  app.post('/api/products/:id/receive', async (request, reply) => {
+    requireAdmin(request);
+    const { id } = request.params as { id: string };
+    const body = inventoryAdjustBody.parse(request.body);
+    try {
+      const result = receiveProductStock({
+        productId: id,
+        delta: body.delta,
+        note: body.note,
+      });
+      return reply.send(result);
+    } catch (e) {
+      throw new HttpError(400, e instanceof Error ? e.message : String(e));
+    }
+  });
+
+  app.post('/api/products/:id/set-qty', async (request, reply) => {
+    requireAdmin(request);
+    const { id } = request.params as { id: string };
+    const body = inventorySetQtyBody.parse(request.body);
+    try {
+      const result = setProductStock({
+        productId: id,
         stockQty: body.stock_qty,
         note: body.note,
       });

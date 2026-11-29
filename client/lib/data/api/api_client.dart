@@ -182,6 +182,30 @@ class ApiClient {
     }
   }
 
+  Future<Product> receiveProductStock(String id, {required int delta, String? note}) async {
+    try {
+      final res = await _dio.post<Map<String, dynamic>>(
+        '/api/products/$id/receive',
+        data: {'delta': delta, if (note != null) 'note': note},
+      );
+      return Product.fromJson(res.data?['product'] as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw ApiException(messageFromDio(e));
+    }
+  }
+
+  Future<Product> setProductStockQty(String id, {required int stockQty, String? note}) async {
+    try {
+      final res = await _dio.post<Map<String, dynamic>>(
+        '/api/products/$id/set-qty',
+        data: {'stock_qty': stockQty, if (note != null) 'note': note},
+      );
+      return Product.fromJson(res.data?['product'] as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw ApiException(messageFromDio(e));
+    }
+  }
+
   Future<List<Recipe>> fetchAllRecipes() async {
     final res = await _dio.get<Map<String, dynamic>>('/api/recipes');
     final list = res.data?['recipes'] as List<dynamic>? ?? [];

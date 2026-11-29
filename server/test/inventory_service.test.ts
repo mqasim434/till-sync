@@ -4,7 +4,9 @@ import { ingredientMovements, ingredients, products, recipes } from '../src/db/d
 import {
   applyOrderLineStock,
   receiveIngredientStock,
+  receiveProductStock,
   setIngredientStock,
+  setProductStock,
 } from '../src/services/inventoryService';
 import {
   ingredientBody,
@@ -89,6 +91,33 @@ describe('receiveIngredientStock / setIngredientStock', () => {
     expect(() => setIngredientStock({ ingredientId: bun.id, stockQty: -1 })).toThrow(
       /zero or greater/i,
     );
+  });
+
+  it('clamps ingredient receive that would go below zero', () => {
+    const oil = seedIngredient({ name: 'OilClamp', unit: 'ml', stockQty: 100 });
+    const { ingredient } = receiveIngredientStock({
+      ingredientId: oil.id,
+      delta: -250,
+    });
+    expect(ingredient.stock_qty).toBe(0);
+  });
+});
+
+describe('receiveProductStock / setProductStock', () => {
+  beforeEach(() => {
+    resetTransactionalData();
+  });
+
+  it('receives product unit stock', () => {
+    const drink = seedTrackedProduct({ stockQty: 4, trackQty: true });
+    const { product } = receiveProductStock({ productId: drink.id, delta: 6 });
+    expect(product.stock_qty).toBe(10);
+  });
+
+  it('sets absolute product stock', () => {
+    const drink = seedTrackedProduct({ stockQty: 4, trackQty: true });
+    const { product } = setProductStock({ productId: drink.id, stockQty: 12 });
+    expect(product.stock_qty).toBe(12);
   });
 });
 
@@ -179,6 +208,33 @@ describe('applyOrderLineStock with recipes / track_qty', () => {
       reason: 'sale',
     });
     expect(products.getById(product.id)?.stock_qty).toBe(10);
+  });
+
+  it('clamps product stock at zero on oversell', () => {
+    const product = seedTrackedProduct({ stockQty: 2, trackQty: true });
+    applyOrderLineStock({
+      items: [{ product_id: product.id, qty: 5, variant_name: null }],
+      orderId: randomUUID(),
+      sign: -1,
+      reason: 'sale',
+    });
+    expect(products.getById(product.id)?.stock_qty).toBe(0);
+  });
+
+  it('clamps ingredient stock at zero on oversell', () => {
+    const product = seedTrackedProduct({ stockQty: 99 });
+    const cheese = seedIngredient({ name: 'CheeseClamp', unit: 'g', stockQty: 30 });
+    seedRecipe({
+      productId: product.id,
+      lines: [{ ingredient_id: cheese.id, qty: 40 }],
+    });
+    applyOrderLineStock({
+      items: [{ product_id: product.id, qty: 2, variant_name: null }],
+      orderId: randomUUID(),
+      sign: -1,
+      reason: 'sale',
+    });
+    expect(ingredients.getById(cheese.id)?.stock_qty).toBe(0);
   });
 });
 

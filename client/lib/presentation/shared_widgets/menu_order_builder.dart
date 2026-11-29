@@ -144,6 +144,72 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
     super.dispose();
   }
 
+  String? _mergeOrderNote(String? customerNote, String? stockOverrideNote) {
+    final parts = <String>[
+      if (customerNote != null && customerNote.trim().isNotEmpty) customerNote.trim(),
+      if (stockOverrideNote != null && stockOverrideNote.trim().isNotEmpty)
+        'Stock override: ${stockOverrideNote.trim()}',
+    ];
+    if (parts.isEmpty) return null;
+    final joined = parts.join(' · ');
+    if (joined.length <= ValidationLimits.orderNote) return joined;
+    return joined.substring(0, ValidationLimits.orderNote);
+  }
+
+  /// Returns override note when confirmed, or null if cancelled.
+  Future<String?> _promptStockOverride(List<String> shortfalls) async {
+    final note = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) {
+        return AlertDialog(
+          title: const Text('Stock not available'),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'System stock is low or zero for:\n• ${shortfalls.join('\n• ')}\n\n'
+                  'Kitchen may still have stock. You can order anyway, but a note is required.',
+                  style: const TextStyle(fontFamily: 'Inter', fontSize: 14, height: 1.35),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: note,
+                  autofocus: true,
+                  maxLength: ValidationLimits.orderNote,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'Why are you ordering anyway? (required)',
+                    hintText: 'e.g. Chef confirmed leftover chicken in kitchen',
+                    alignLabelWithHint: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () {
+                if (note.text.trim().isEmpty) return;
+                Navigator.pop(ctx, true);
+              },
+              child: const Text('Order anyway'),
+            ),
+          ],
+        );
+      },
+    );
+    final text = note.text.trim();
+    note.dispose();
+    if (ok != true || text.isEmpty) return null;
+    return text;
+  }
+
   Future<void> _submit() async {
     final cart = ref.read(cartProvider);
     final session = ref.read(sessionProvider);
@@ -201,6 +267,23 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
       return;
     }
 
+    final recipes = ref.read(recipesProvider).maybeWhen(data: (v) => v, orElse: () => <Recipe>[]);
+    final ingredients =
+        ref.read(ingredientsProvider).maybeWhen(data: (v) => v, orElse: () => <Ingredient>[]);
+    final shortfalls = cartStockShortfalls(
+      lines: [
+        for (final l in cart) (product: l.product, variant: l.variant, qty: l.qty),
+      ],
+      recipes: recipes,
+      ingredients: ingredients,
+    );
+    String? stockOverrideNote;
+    if (shortfalls.isNotEmpty) {
+      stockOverrideNote = await _promptStockOverride(shortfalls);
+      if (stockOverrideNote == null || stockOverrideNote.trim().isEmpty) return;
+    }
+    final mergedNote = _mergeOrderNote(customerNote, stockOverrideNote);
+
     setState(() => _submitting = true);
     try {
       final editing = widget.editingOrder;
@@ -227,7 +310,7 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
           body: {
             'table_number': tableNumber,
             'table_id': tableId,
-            'note': customerNote,
+            'note': mergedNote,
             'total_cents': subtotal + tax,
             'order_type': _orderType.apiName,
             'items': stamped,
@@ -252,7 +335,7 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
               lines: cart,
               tableNumber: tableNumber,
               tableId: tableId,
-              customerName: customerNote ?? '',
+              customerName: mergedNote ?? '',
               taxBps: ref.read(taxBpsProvider),
               serviceChargeCents: 0,
               source: widget.orderSource,
@@ -328,12 +411,6 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
     final managed = ref
         .watch(categoriesProvider)
         .maybeWhen(data: (v) => v, orElse: () => <MenuCategory>[]);
-    final ingredients = ref
-        .watch(ingredientsProvider)
-        .maybeWhen(data: (v) => v, orElse: () => <Ingredient>[]);
-    final recipes = ref
-        .watch(recipesProvider)
-        .maybeWhen(data: (v) => v, orElse: () => <Recipe>[]);
     if (widget.editingOrder != null &&
         widget.editingOrder!.orderType == OrderType.dineIn &&
         _selectedTableId == null &&
@@ -343,17 +420,8 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
         setState(() => _ensureEditingTable(floor));
       });
     }
-    final available = products
-        .where(
-          (p) =>
-              p.available &&
-              productIsInStock(
-                product: p,
-                recipes: recipes,
-                ingredients: ingredients,
-              ),
-        )
-        .toList();
+    // Show all available catalog items; soft stock gate is at place-order.
+    final available = products.where((p) => p.available).toList();
     final categories = [
       'All Items',
       ...{

@@ -11,7 +11,8 @@ export const productUpsertBody = z.object({
   id: z.string().uuid().optional(),
   name: z.string().min(1).max(Limits.productName),
   price_cents: z.number().int().nonnegative(),
-  stock_qty: z.number().int(),
+  /** Optional: omit to preserve existing qty (stock is managed on Stock tab). */
+  stock_qty: z.number().int().nonnegative().optional(),
   category: z.string().max(Limits.categoryName).nullable().optional(),
   description: z.string().max(Limits.orderNote).nullable().optional(),
   image_url: z.string().max(Limits.imageUrl).nullable().optional(),
@@ -37,12 +38,14 @@ export const productRoutes: FastifyPluginAsync = async (app) => {
     requireAdmin(request);
     const body = productUpsertBody.parse(request.body);
     const now = new Date().toISOString();
+    const id = body.id ?? randomUUID();
+    const existing = products.getById(id);
     const saved = products.upsert({
-      id: body.id ?? randomUUID(),
+      id,
       name: body.name,
       sku: null,
       price_cents: body.price_cents,
-      stock_qty: body.stock_qty,
+      stock_qty: body.stock_qty ?? existing?.stock_qty ?? 0,
       category: body.category ?? null,
       description: body.description ?? null,
       image_url: body.image_url ?? null,

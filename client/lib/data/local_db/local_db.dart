@@ -597,9 +597,10 @@ class LocalDb {
           for (final line in recipe.lines) {
             final ing = await (db.select(db.ingredients)..where((t) => t.id.equals(line.ingredientId))).getSingleOrNull();
             if (ing == null) continue;
+            final next = ing.stockQty - (line.qty * item.qty);
             await (db.update(db.ingredients)..where((t) => t.id.equals(line.ingredientId))).write(
               IngredientsCompanion(
-                stockQty: Value(ing.stockQty - (line.qty * item.qty)),
+                stockQty: Value(next < 0 ? 0 : next),
                 updatedAt: Value(now),
               ),
             );
@@ -607,9 +608,10 @@ class LocalDb {
         } else {
           final product = await (db.select(db.products)..where((t) => t.id.equals(item.productId))).getSingle();
           if (product.trackQty != 0) {
+            final next = product.stockQty - item.qty;
             await (db.update(db.products)..where((t) => t.id.equals(item.productId))).write(
               ProductsCompanion(
-                stockQty: Value(product.stockQty - item.qty),
+                stockQty: Value(next < 0 ? 0 : next),
                 updatedAt: Value(now),
               ),
             );

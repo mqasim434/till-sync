@@ -48,6 +48,35 @@ Recipe recipe({
 }
 
 void main() {
+  group('estimatedServings / shortfalls', () {
+    test('estimates servings from limiting ingredient', () {
+      final r = recipe(
+        productId: 'burger',
+        lines: const [
+          RecipeLine(id: 'l1', recipeId: 'r', ingredientId: 'flour', qty: 50),
+          RecipeLine(id: 'l2', recipeId: 'r', ingredientId: 'oil', qty: 10),
+        ],
+      );
+      final flour = ingredient(id: 'flour', stockQty: 120);
+      final oil = ingredient(id: 'oil', stockQty: 100);
+      expect(estimatedServings(recipe: r, ingredients: [flour, oil]), 2);
+    });
+
+    test('cartStockShortfalls lists tracked out-of-stock lines', () {
+      final drink = product(id: 'drink', stockQty: 0, trackQty: true);
+      final free = product(id: 'free', stockQty: 0, trackQty: false);
+      final short = cartStockShortfalls(
+        lines: [
+          (product: drink, variant: null, qty: 1),
+          (product: free, variant: null, qty: 1),
+        ],
+        recipes: const [],
+        ingredients: const [],
+      );
+      expect(short, ['Item drink']);
+    });
+  });
+
   group('productIsInStock', () {
     test('tracked product with stock > 0 is sellable', () {
       expect(

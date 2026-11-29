@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../domain/models/models.dart';
+import '../../domain/stock_availability.dart';
 import '../../domain/validation_limits.dart';
 import '../../providers.dart';
 import '../../ui/theme/app_colors.dart';
@@ -41,11 +42,28 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
     }).join(' · ');
   }
 
-  Widget _stockCell(Product p) {
+  Widget _stockCell(Product p, List<Recipe> recipes, List<Ingredient> ingredients) {
     if (!p.trackQty) {
       return const Text(
         'Not tracked',
         style: TextStyle(fontFamily: 'Inter', fontSize: 13, color: AppColors.textSubtle),
+      );
+    }
+    if (productHasRecipe(productId: p.id, recipes: recipes)) {
+      final canMake = estimatedServingsForProduct(
+        product: p,
+        recipes: recipes,
+        ingredients: ingredients,
+      );
+      final label = canMake == null ? 'Recipe · Stock tab' : '≈ $canMake can make';
+      return Text(
+        label,
+        style: TextStyle(
+          fontFamily: 'Inter',
+          fontSize: 13,
+          color: (canMake ?? 0) <= 0 ? AppColors.textSubtle : AppColors.text,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
       );
     }
     if (p.stockQty > 0 && p.stockQty < _lowStockThreshold) {
@@ -56,7 +74,7 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
           borderRadius: BorderRadius.circular(6),
         ),
         child: Text(
-          'Low · ${p.stockQty} left',
+          'Low · ${p.stockQty}',
           style: const TextStyle(
             fontFamily: 'Inter',
             fontSize: 12,
@@ -67,11 +85,12 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
       );
     }
     return Text(
-      '${p.stockQty} in stock',
+      p.stockQty <= 0 ? '0 · add in Stock' : '${p.stockQty} in stock',
       style: TextStyle(
         fontFamily: 'Inter',
         fontSize: 13,
         color: p.stockQty == 0 ? AppColors.textSubtle : AppColors.text,
+        fontFeatures: const [FontFeature.tabularFigures()],
       ),
     );
   }
@@ -80,6 +99,8 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
   Widget build(BuildContext context) {
     final products = ref.watch(productsProvider).maybeWhen(data: (v) => v, orElse: () => <Product>[]);
     final managed = ref.watch(categoriesProvider).maybeWhen(data: (v) => v, orElse: () => <MenuCategory>[]);
+    final recipes = ref.watch(recipesProvider).maybeWhen(data: (v) => v, orElse: () => <Recipe>[]);
+    final ingredients = ref.watch(ingredientsProvider).maybeWhen(data: (v) => v, orElse: () => <Ingredient>[]);
     final currency = ref.watch(currencyProvider);
     final categories = <String>{
       ...managed.map((c) => c.name),
@@ -246,7 +267,7 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                                         return _ProductRow(
                                           product: p,
                                           sizesLabel: _sizesLabel(p, currency),
-                                          stock: _stockCell(p),
+                                          stock: _stockCell(p, recipes, ingredients),
                                           onToggle: (v) => _toggle(p, v),
                                           onEdit: () => _edit(p),
                                           onRecipe: () => showProductRecipeDialog(context, ref, p),
@@ -357,16 +378,19 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
     await _refreshCategories();
     if (!mounted) return;
     final managed = ref.read(categoriesProvider).maybeWhen(data: (v) => v, orElse: () => <MenuCategory>[]);
-    final names = [
-      ...{for (final c in managed) c.name},
-      if (existing?.category != null && existing!.category!.isNotEmpty) existing.category!,
-    ];
+    // LinkedHashSet keeps order and avoids duplicate DropdownMenuItem values
+    // (product.category often already exists in managed categories).
+    final names = <String>{
+      for (final c in managed)
+        if (c.name.trim().isNotEmpty) c.name.trim(),
+      if (existing?.category != null && existing!.category!.trim().isNotEmpty) existing.category!.trim(),
+    }.toList();
     final name = TextEditingController(text: existing?.name ?? '');
     final price = TextEditingController(text: existing == null ? '' : (existing.priceCents / 100).toStringAsFixed(2));
-    final stock = TextEditingController(text: existing?.stockQty.toString() ?? '0');
-    String? selectedCategory = existing?.category ?? (names.isEmpty ? null : names.first);
-    if (selectedCategory != null && !names.contains(selectedCategory)) {
-      names.add(selectedCategory);
+    String? selectedCategory = existing?.category?.trim();
+    if (selectedCategory != null && selectedCategory.isEmpty) selectedCategory = null;
+    if (selectedCategory == null || !names.contains(selectedCategory)) {
+      selectedCategory = names.isEmpty ? null : names.first;
     }
     final description = TextEditingController(text: existing?.description ?? '');
     var available = existing?.available ?? true;
@@ -451,15 +475,19 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Track quantity'),
-                    subtitle: const Text('Turn on to keep stock and hide items when sold out'),
+                    subtitle: const Text(
+                      'On: Stock tab controls qty (or recipe stock). Off: keep selling even at zero.',
+                    ),
                     value: trackQty,
                     onChanged: (v) => setLocal(() => trackQty = v),
                   ),
                   if (trackQty)
-                    TextField(
-                      controller: stock,
-                      decoration: const InputDecoration(labelText: 'Quantity'),
-                      keyboardType: TextInputType.number,
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 4),
+                      child: Text(
+                        'Add or adjust stock under Stock. Recipe dishes use linked ingredients; standalone items (e.g. cold drinks) are stocked as products.',
+                        style: TextStyle(fontFamily: 'Inter', fontSize: 12, color: AppColors.textSubtle),
+                      ),
                     ),
                   const SizedBox(height: 16),
                   Row(
@@ -533,7 +561,6 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
       }
       name.dispose();
       price.dispose();
-      stock.dispose();
       description.dispose();
       return;
     }
@@ -549,7 +576,6 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
     ];
     final nameValue = name.text.trim();
     final priceValue = price.text;
-    final stockValue = stock.text;
     final categoryValue = selectedCategory?.trim() ?? '';
     final descriptionValue = description.text.trim();
     for (final v in variants) {
@@ -557,7 +583,6 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
     }
     name.dispose();
     price.dispose();
-    stock.dispose();
     description.dispose();
 
     final priceCents = parsedVariants.isEmpty
@@ -568,7 +593,8 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
         'id': existing?.id ?? const Uuid().v4(),
         'name': nameValue,
         'price_cents': priceCents,
-        'stock_qty': trackQty ? (int.tryParse(stockValue) ?? 0) : (existing?.stockQty ?? 0),
+        // Qty is managed only on Stock tab; preserve existing / default 0 for new.
+        'stock_qty': existing?.stockQty ?? 0,
         'category': categoryValue.isEmpty ? null : categoryValue,
         'description': descriptionValue,
         'image_url': imageUrl,

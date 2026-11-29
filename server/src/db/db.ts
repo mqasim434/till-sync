@@ -832,11 +832,23 @@ export const products = {
 
   applyStockDelta(productId: string, delta: number): Product | undefined {
     const now = new Date().toISOString();
+    // Never allow finished-good stock below zero (oversell clamps at 0).
     db.prepare(`
       UPDATE products
-      SET stock_qty = stock_qty + @delta, updated_at = @now
+      SET stock_qty = MAX(0, stock_qty + @delta), updated_at = @now
       WHERE id = @id
     `).run({ id: productId, delta, now });
+    return products.getById(productId);
+  },
+
+  setStockQty(productId: string, stockQty: number): Product | undefined {
+    if (!Number.isFinite(stockQty) || stockQty < 0) return undefined;
+    const now = new Date().toISOString();
+    db.prepare(`
+      UPDATE products
+      SET stock_qty = @stock_qty, updated_at = @now
+      WHERE id = @id AND deleted = 0
+    `).run({ id: productId, stock_qty: Math.floor(stockQty), now });
     return products.getById(productId);
   },
 };
@@ -1487,8 +1499,9 @@ export const ingredients = {
 
   applyDelta(id: string, delta: number): Ingredient | undefined {
     const now = new Date().toISOString();
+    // Never allow ingredient stock below zero (oversell clamps at 0).
     db.prepare(`
-      UPDATE ingredients SET stock_qty = stock_qty + @delta, updated_at = @now WHERE id = @id
+      UPDATE ingredients SET stock_qty = MAX(0, stock_qty + @delta), updated_at = @now WHERE id = @id
     `).run({ id, delta, now });
     return ingredients.getById(id);
   },

@@ -47,7 +47,7 @@ function applyProductDelta(opts: {
   productId: string;
   delta: number;
   reason: string;
-  orderId: string;
+  orderId: string | null;
   createdAt: string;
 }): void {
   const { inserted } = stockMovements.insertIdempotent({
@@ -168,4 +168,53 @@ export function setIngredientStock(opts: {
   if (!ingredient) throw new Error('Ingredient not found');
   broadcast({ type: 'ingredients.updated', ingredients: ingredients.list(true) });
   return { ingredient };
+}
+
+export function receiveProductStock(opts: {
+  productId: string;
+  delta: number;
+  note?: string | null;
+}): { product: NonNullable<ReturnType<typeof products.getById>> } {
+  if (!Number.isFinite(opts.delta) || opts.delta === 0) {
+    throw new Error('Quantity change must be a non-zero number');
+  }
+  const existing = products.getById(opts.productId);
+  if (!existing || existing.deleted === 1) throw new Error('Product not found');
+  const reason = opts.delta > 0 ? 'receive' : 'adjust';
+  applyProductDelta({
+    productId: opts.productId,
+    delta: Math.trunc(opts.delta),
+    reason,
+    orderId: null,
+    createdAt: new Date().toISOString(),
+  });
+  const product = products.getById(opts.productId);
+  if (!product) throw new Error('Product not found');
+  return { product };
+}
+
+export function setProductStock(opts: {
+  productId: string;
+  stockQty: number;
+  note?: string | null;
+}): { product: NonNullable<ReturnType<typeof products.getById>> } {
+  if (!Number.isFinite(opts.stockQty) || opts.stockQty < 0) {
+    throw new Error('Stock quantity must be zero or greater');
+  }
+  const existing = products.getById(opts.productId);
+  if (!existing || existing.deleted === 1) throw new Error('Product not found');
+  const next = Math.floor(opts.stockQty);
+  const delta = next - existing.stock_qty;
+  if (delta !== 0) {
+    applyProductDelta({
+      productId: opts.productId,
+      delta,
+      reason: 'adjust',
+      orderId: null,
+      createdAt: new Date().toISOString(),
+    });
+  }
+  const product = products.getById(opts.productId);
+  if (!product) throw new Error('Product not found');
+  return { product };
 }

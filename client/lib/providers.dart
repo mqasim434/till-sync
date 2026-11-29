@@ -125,14 +125,13 @@ class CartNotifier extends Notifier<List<CartLine>> {
 
   void add(Product product, {ProductVariant? variant}) {
     if (!product.available) return;
-    if (product.trackQty && product.stockQty <= 0) return;
+    // Soft stock gate is enforced at place-order (warning + required note), not here.
     final index = state.indexWhere((l) => l.product.id == product.id && l.variant?.id == variant?.id);
     if (index == -1) {
       state = [...state, CartLine(product: product, qty: 1, variant: variant)];
       return;
     }
     final current = state[index];
-    if (product.trackQty && current.qty >= product.stockQty) return;
     final next = [...state];
     next[index] = current.copyWith(qty: current.qty + 1);
     state = next;
