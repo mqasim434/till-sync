@@ -25,6 +25,9 @@ export function resetTransactionalData(): void {
     DELETE FROM halls;
     DELETE FROM users;
     DELETE FROM categories;
+    DELETE FROM salary_slips;
+    DELETE FROM attendance_days;
+    DELETE FROM employees;
     PRAGMA foreign_keys = ON;
   `);
 }

@@ -233,6 +233,15 @@ export async function applyOrderServiceCharge(
 
   broadcast({ type: 'order.updated', order: updated });
 
+  // Live/CI harness: skip hardware print but still mark billed.
+  if (process.env.TILLSYNC_SKIP_PRINT === '1') {
+    orders.markPrinted(updated.id);
+    const finalOrder = hydrateOrder(orders.getById(updated.id)!);
+    broadcast({ type: 'order.updated', order: finalOrder });
+    emitFloor();
+    return { order: finalOrder, printed: true };
+  }
+
   // Charge is kept even if the printer fails — client can retry print.
   let printed = false;
   try {

@@ -55,8 +55,15 @@ function localDate(d = new Date()): string {
 export const orderRoutes: FastifyPluginAsync = async (app) => {
   app.post('/api/sync/orders', async (request, reply) => {
     const body = orderSubmitBody.parse(request.body);
-    const result = submitOrder(body);
-    return reply.send({ status: result.status, order: result.order });
+    try {
+      const result = submitOrder(body);
+      return reply.send({ status: result.status, order: result.order });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      const clientError =
+        /occupied|not available|Invalid order|missing product|FOREIGN KEY/i.test(message);
+      throw new HttpError(clientError ? 400 : 500, message);
+    }
   });
 
   app.get('/api/orders', async (request, reply) => {

@@ -354,6 +354,9 @@ export async function printOrderReceipts(
   order: OrderWithItems,
   options: { customer?: boolean; kitchen?: boolean } = { customer: true, kitchen: true },
 ): Promise<{ customer: boolean; kitchen: boolean; error?: string }> {
+  if (process.env.TILLSYNC_SKIP_PRINT === '1') {
+    return { customer: true, kitchen: true };
+  }
   const wantCustomer = options.customer !== false;
   const wantKitchen = options.kitchen !== false;
 
@@ -387,6 +390,8 @@ export async function printOrderReceipts(
 
 /** Booth finalize: customer receipt only (kitchen already printed on place/edit). */
 export async function printCustomerBill(order: OrderWithItems): Promise<boolean> {
+  if (process.env.TILLSYNC_SKIP_PRINT === '1') return true;
+
   const result = await printOrderReceipts(order, { customer: true, kitchen: false });
   if (!result.customer) {
     throw new Error(result.error ?? 'Customer bill print failed');

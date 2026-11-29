@@ -61,10 +61,8 @@ export const inventoryRoutes: FastifyPluginAsync = async (app) => {
     if (clash && clash.id !== body.id) {
       throw new HttpError(409, 'An ingredient with that name already exists');
     }
-    if (body.id) {
-      const existing = ingredients.getById(body.id);
-      if (!existing) throw new HttpError(404, 'Ingredient not found');
-    }
+    const isUpdate = Boolean(body.id && ingredients.getById(body.id));
+    // Client may send a new UUID on create (stock screen); allow insert with that id.
     const saved = ingredients.upsert({
       id: body.id,
       name: body.name,
@@ -74,7 +72,7 @@ export const inventoryRoutes: FastifyPluginAsync = async (app) => {
       active: body.active === false ? 0 : 1,
     });
     emitIngredients();
-    return reply.status(body.id ? 200 : 201).send({ ingredient: saved });
+    return reply.status(isUpdate ? 200 : 201).send({ ingredient: saved });
   });
 
   app.post('/api/ingredients/:id/receive', async (request, reply) => {
