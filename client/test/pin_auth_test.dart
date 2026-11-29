@@ -77,4 +77,13 @@ void main() {
       );
     });
   });
+
+  group('roleAllowedOnDevice', () {
+    test('admin only on desktop; waiter only on phone/tablet', () {
+      expect(roleAllowedOnDevice(isWaiterDevice: false, isAdmin: true), isTrue);
+      expect(roleAllowedOnDevice(isWaiterDevice: true, isAdmin: false), isTrue);
+      expect(roleAllowedOnDevice(isWaiterDevice: true, isAdmin: true), isFalse);
+      expect(roleAllowedOnDevice(isWaiterDevice: false, isAdmin: false), isFalse);
+    });
+  });
 }

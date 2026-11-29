@@ -30,3 +30,10 @@ bool adminAllowedOnDevice({required bool isWaiterDevice, required bool isAdmin})
   if (isWaiterDevice && isAdmin) return false;
   return true;
 }
+
+/// Temporary device lock: admin → desktop only; waiter → phone/tablet only.
+bool roleAllowedOnDevice({required bool isWaiterDevice, required bool isAdmin}) {
+  if (isWaiterDevice && isAdmin) return false;
+  if (!isWaiterDevice && !isAdmin) return false;
+  return true;
+}

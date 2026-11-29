@@ -23,39 +23,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   String _pin = '';
   String? _error;
   bool _busy = false;
-  bool _otherName = false;
-  List<StaffUser> _users = const [];
   String? _venueName;
 
   @override
   void initState() {
     super.initState();
-    _name = TextEditingController(text: isWaiterDevice ? '' : 'Admin');
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _loadUsers();
-      _loadVenue();
-    });
+    _name = TextEditingController();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadVenue());
   }
 
   @override
   void dispose() {
     _name.dispose();
     super.dispose();
-  }
-
-  Future<void> _loadUsers() async {
-    try {
-      final local = await ref.read(localDbProvider).listUsers();
-      if (!mounted) return;
-      setState(() {
-        _users = local.where((u) => u.active).toList()
-          ..sort((a, b) {
-            if (a.role == UserRole.admin && b.role != UserRole.admin) return -1;
-            if (b.role == UserRole.admin && a.role != UserRole.admin) return 1;
-            return a.name.toLowerCase().compareTo(b.name.toLowerCase());
-          });
-      });
-    } catch (_) {}
   }
 
   Future<void> _loadVenue() async {
@@ -74,11 +54,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     required String name,
     required UserRole role,
   }) async {
-    if (!adminAllowedOnDevice(
+    if (!roleAllowedOnDevice(
       isWaiterDevice: isWaiterDevice,
       isAdmin: role == UserRole.admin,
     )) {
-      throw const _AdminOnWaiterDevice();
+      throw _RoleNotAllowedOnDevice(isAdmin: role == UserRole.admin);
     }
     await ref.read(sessionProvider.notifier).login(
           userId: userId,
@@ -89,6 +69,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   Future<void> _submit() async {
     if (_busy) return;
+    if (_name.text.trim().isEmpty) {
+      setState(() => _error = isWaiterDevice ? 'Enter your waiter name.' : 'Enter your admin name.');
+      return;
+    }
     if (!isValidPin(_pin)) {
       setState(() => _error = 'Enter a ${ValidationLimits.pinMin}–${ValidationLimits.pinMax} digit PIN.');
       return;
@@ -117,7 +101,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           await db.replaceUsers(staff);
         } catch (_) {}
         return;
-      } on _AdminOnWaiterDevice {
+      } on _RoleNotAllowedOnDevice {
         rethrow;
       } on DioException catch (err) {
         if (_isUnreachable(err)) {
@@ -144,7 +128,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          if (e is _AdminOnWaiterDevice) {
+          if (e is _RoleNotAllowedOnDevice) {
             _error = e.message;
           } else if (e is StateError) {
             _error = e.message;
@@ -190,33 +174,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     });
   }
 
-  void _selectUser(StaffUser user) {
-    setState(() {
-      _otherName = false;
-      _name.text = user.name;
-      _pin = '';
-      _error = null;
-    });
-  }
-
-  void _selectOther() {
-    setState(() {
-      _otherName = true;
-      if (!isWaiterDevice && _name.text.trim().toLowerCase() == 'admin') {
-        _name.clear();
-      }
-      _pin = '';
-      _error = null;
-    });
-  }
-
-  List<StaffUser> get _chipUsers {
-    if (isWaiterDevice) {
-      return _users.where((u) => u.role == UserRole.waiter).toList();
-    }
-    return _users;
-  }
-
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(sessionProvider);
@@ -233,10 +190,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             pin: _pin,
             error: _error,
             busy: _busy,
-            otherName: _otherName,
-            users: _chipUsers,
-            onSelectUser: _selectUser,
-            onSelectOther: _selectOther,
             onDigit: _digit,
             onClear: () => setState(() {
               _pin = '';
@@ -247,7 +200,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               setState(() => _pin = _pin.substring(0, _pin.length - 1));
             },
             onSubmit: _submit,
-            onNameChanged: () => setState(() {}),
           );
 
           if (!wide) {
@@ -464,36 +416,26 @@ class _SignInForm extends StatelessWidget {
     required this.pin,
     required this.error,
     required this.busy,
-    required this.otherName,
-    required this.users,
-    required this.onSelectUser,
-    required this.onSelectOther,
     required this.onDigit,
     required this.onClear,
     required this.onBack,
     required this.onSubmit,
-    required this.onNameChanged,
   });
 
   final TextEditingController name;
   final String pin;
   final String? error;
   final bool busy;
-  final bool otherName;
-  final List<StaffUser> users;
-  final ValueChanged<StaffUser> onSelectUser;
-  final VoidCallback onSelectOther;
   final ValueChanged<String> onDigit;
   final VoidCallback onClear;
   final VoidCallback onBack;
   final VoidCallback onSubmit;
-  final VoidCallback onNameChanged;
-
-  bool _isSelected(StaffUser u) => !otherName && name.text.trim().toLowerCase() == u.name.toLowerCase();
 
   @override
   Widget build(BuildContext context) {
-    final dotCount = pin.length < ValidationLimits.pinMin ? ValidationLimits.pinMin : pin.length.clamp(ValidationLimits.pinMin, ValidationLimits.pinMax);
+    final dotCount = pin.length < ValidationLimits.pinMin
+        ? ValidationLimits.pinMin
+        : pin.length.clamp(ValidationLimits.pinMin, ValidationLimits.pinMax);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -508,51 +450,33 @@ class _SignInForm extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 6),
-        const Text(
-          'Pick your name, then enter your PIN.',
-          style: TextStyle(fontFamily: 'Inter', fontSize: 14, color: AppColors.textSubtle),
+        Text(
+          isWaiterDevice
+              ? 'Enter your waiter name and PIN.'
+              : 'Enter your admin name and PIN.',
+          style: const TextStyle(fontFamily: 'Inter', fontSize: 14, color: AppColors.textSubtle),
         ),
         const SizedBox(height: 22),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final u in users)
-              _UserChip(
-                label: u.name,
-                selected: _isSelected(u),
-                onTap: () => onSelectUser(u),
-              ),
-            _UserChip(
-              label: 'Other name…',
-              selected: otherName,
-              onTap: onSelectOther,
+        TextField(
+          controller: name,
+          textInputAction: TextInputAction.next,
+          maxLength: ValidationLimits.userName,
+          textCapitalization: TextCapitalization.words,
+          decoration: InputDecoration(
+            labelText: isWaiterDevice ? 'Waiter name' : 'Admin name',
+            counterText: '',
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(color: AppColors.borderStrong),
             ),
-          ],
-        ),
-        if (otherName || users.isEmpty) ...[
-          const SizedBox(height: 14),
-          TextField(
-            controller: name,
-            textInputAction: TextInputAction.next,
-            maxLength: ValidationLimits.userName,
-            onChanged: (_) => onNameChanged(),
-            decoration: InputDecoration(
-              labelText: isWaiterDevice ? 'Waiter name' : 'Name',
-              counterText: '',
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(color: AppColors.borderStrong),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(color: AppColors.primary, width: 2),
-              ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(color: AppColors.primary, width: 2),
             ),
-            style: const TextStyle(fontFamily: 'Inter'),
           ),
-        ],
+          style: const TextStyle(fontFamily: 'Inter'),
+        ),
         const SizedBox(height: 18),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -601,54 +525,14 @@ class _SignInForm extends StatelessWidget {
                 ),
         ),
         const SizedBox(height: 12),
-        const Text(
-          'PIN is ${ValidationLimits.pinMin} to ${ValidationLimits.pinMax} digits. If the host is unreachable, your last saved PIN still works on this device.',
+        Text(
+          isWaiterDevice
+              ? 'Waiter sign-in only on this device. PIN is ${ValidationLimits.pinMin}–${ValidationLimits.pinMax} digits.'
+              : 'Admin sign-in only on this PC. PIN is ${ValidationLimits.pinMin}–${ValidationLimits.pinMax} digits.',
           textAlign: TextAlign.center,
-          style: TextStyle(fontFamily: 'Inter', fontSize: 12, color: AppColors.textSubtle),
+          style: const TextStyle(fontFamily: 'Inter', fontSize: 12, color: AppColors.textSubtle),
         ),
       ],
-    );
-  }
-}
-
-class _UserChip extends StatelessWidget {
-  const _UserChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(20),
-        child: Container(
-          height: 40,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: selected ? AppColors.text : AppColors.surface,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: selected ? AppColors.text : AppColors.borderStrong),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontFamily: 'Inter',
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: selected ? AppColors.surface : AppColors.textMuted,
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -716,9 +600,12 @@ class _Keypad extends StatelessWidget {
   }
 }
 
-class _AdminOnWaiterDevice implements Exception {
-  const _AdminOnWaiterDevice();
+class _RoleNotAllowedOnDevice implements Exception {
+  const _RoleNotAllowedOnDevice({required this.isAdmin});
 
-  String get message =>
-      'This tablet is for waiters only. Sign in with a waiter account, or use the desktop app as admin.';
+  final bool isAdmin;
+
+  String get message => isAdmin
+      ? 'Admin can only sign in on the counter PC. Use a waiter account on this device.'
+      : 'Waiters can only sign in on phone or tablet. Use an admin account on this PC.';
 }

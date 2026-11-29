@@ -7,6 +7,7 @@ import 'presentation/admin/admin_shell.dart';
 import 'presentation/auth/admin_on_tablet_screen.dart';
 import 'presentation/auth/host_setup_screen.dart';
 import 'presentation/auth/login_screen.dart';
+import 'presentation/auth/waiter_on_desktop_screen.dart';
 import 'presentation/waiter/waiter_shell.dart';
 import 'providers.dart';
 import 'ui/theme/app_colors.dart';
@@ -28,7 +29,8 @@ class TillSyncApp extends ConsumerWidget {
     } else if (session.role == UserRole.admin) {
       home = isWaiterDevice ? const AdminOnTabletScreen() : const AdminShell();
     } else {
-      home = const WaiterShell();
+      // Temporary: waiters only on phone/tablet.
+      home = isWaiterDevice ? const WaiterShell() : const WaiterOnDesktopScreen();
     }
 
     return MaterialApp(
