@@ -1,0 +1,36 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "client (no debugger)",
+      "cwd": "client",
+      "request": "launch",
+      "type": "dart",
+      "stopOnEntry": false,
+      "noDebug": true
+    },
+    {
+      "name": "client",
+      "cwd": "client",
+      "request": "launch",
+      "type": "dart",
+      "stopOnEntry": false
+    },
+    {
+      "name": "client (profile mode)",
+      "cwd": "client",
+      "request": "launch",
+      "type": "dart",
+      "flutterMode": "profile",
+      "stopOnEntry": false
+    },
+    {
+      "name": "client (release mode)",
+      "cwd": "client",
+      "request": "launch",
+      "type": "dart",
+      "flutterMode": "release",
+      "stopOnEntry": false
+    }
+  ]
+}

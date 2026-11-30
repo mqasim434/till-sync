@@ -97,11 +97,13 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final products = ref.watch(productsProvider).maybeWhen(data: (v) => v, orElse: () => <Product>[]);
+    final productsAsync = ref.watch(productsProvider);
+    final products = productsAsync.maybeWhen(data: (v) => v, orElse: () => <Product>[]);
     final managed = ref.watch(categoriesProvider).maybeWhen(data: (v) => v, orElse: () => <MenuCategory>[]);
     final recipes = ref.watch(recipesProvider).maybeWhen(data: (v) => v, orElse: () => <Recipe>[]);
     final ingredients = ref.watch(ingredientsProvider).maybeWhen(data: (v) => v, orElse: () => <Ingredient>[]);
     final currency = ref.watch(currencyProvider);
+    final dbError = productsAsync.hasError ? productsAsync.error.toString() : null;
     final categories = <String>{
       ...managed.map((c) => c.name),
       for (final p in products)
@@ -178,6 +180,21 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
             ),
           ],
         ),
+        if (dbError != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+            child: Material(
+              color: AppColors.danger.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(10),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(
+                  'Local database error (products not loading):\n$dbError',
+                  style: const TextStyle(fontFamily: 'Inter', fontSize: 13, color: AppColors.danger),
+                ),
+              ),
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 0, 24, 0),
           child: Wrap(

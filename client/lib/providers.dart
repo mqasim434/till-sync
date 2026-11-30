@@ -265,6 +265,22 @@ class SyncController {
       var baseUrl = session.hostBaseUrl;
       var hostId = session.hostId;
 
+      // Desktop: bring local host up before health/sync so Dio "connection refused"
+      // is not spammed (and so the IDE debugger does not pause on every attempt).
+      try {
+        final host = _ref.read(hostProcessProvider);
+        if (host.isDesktopHostMachine) {
+          final up = await host.ensureRunning();
+          if (up && (baseUrl == null || baseUrl.isEmpty || baseUrl.contains('127.0.0.1') || baseUrl.contains('localhost'))) {
+            baseUrl = host.localBaseUrl;
+            await _ref.read(sessionProvider.notifier).setHost(
+                  baseUrl,
+                  hostId: hostId,
+                );
+          }
+        }
+      } catch (_) {}
+
       if (baseUrl != null && baseUrl.isNotEmpty) {
         api.setBaseUrl(baseUrl);
       }
