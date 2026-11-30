@@ -1208,9 +1208,135 @@ enum AdminSection {
   sales,
   dailyReport,
   analytics,
+  expenses,
   users,
   staff,
   tables,
   settings,
+}
+
+class ExpenseCategory {
+  const ExpenseCategory({
+    required this.id,
+    required this.name,
+    this.sortOrder = 0,
+  });
+
+  final String id;
+  final String name;
+  final int sortOrder;
+
+  factory ExpenseCategory.fromJson(Map<String, dynamic> json) {
+    return ExpenseCategory(
+      id: json['id'] as String,
+      name: json['name'] as String,
+      sortOrder: (json['sort_order'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class Expense {
+  const Expense({
+    required this.id,
+    required this.title,
+    this.description,
+    required this.categoryId,
+    required this.categoryName,
+    required this.amountCents,
+    this.imageUrl,
+    required this.spentAt,
+    this.createdByUserId,
+    required this.createdAt,
+    required this.updatedAt,
+    this.deleted = 0,
+  });
+
+  final String id;
+  final String title;
+  final String? description;
+  final String categoryId;
+  final String categoryName;
+  final int amountCents;
+  final String? imageUrl;
+  final String spentAt;
+  final String? createdByUserId;
+  final String createdAt;
+  final String updatedAt;
+  final int deleted;
+
+  factory Expense.fromJson(Map<String, dynamic> json) {
+    return Expense(
+      id: json['id'] as String,
+      title: json['title'] as String? ?? '',
+      description: json['description'] as String?,
+      categoryId: json['category_id'] as String? ?? '',
+      categoryName: json['category_name'] as String? ?? '',
+      amountCents: (json['amount_cents'] as num?)?.toInt() ?? 0,
+      imageUrl: json['image_url'] as String?,
+      spentAt: json['spent_at'] as String? ?? '',
+      createdByUserId: json['created_by_user_id'] as String?,
+      createdAt: json['created_at'] as String? ?? '',
+      updatedAt: json['updated_at'] as String? ?? '',
+      deleted: (json['deleted'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class PnlByCategory {
+  const PnlByCategory({
+    required this.categoryId,
+    required this.name,
+    required this.amountCents,
+  });
+
+  final String categoryId;
+  final String name;
+  final int amountCents;
+
+  factory PnlByCategory.fromJson(Map<String, dynamic> json) {
+    return PnlByCategory(
+      categoryId: json['category_id'] as String? ?? '',
+      name: json['name'] as String? ?? '',
+      amountCents: (json['amount_cents'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class PnlSummary {
+  const PnlSummary({
+    required this.from,
+    required this.to,
+    required this.salesCents,
+    required this.expensesCents,
+    required this.netCents,
+    required this.byCategory,
+    required this.expenses,
+  });
+
+  final String from;
+  final String to;
+  final int salesCents;
+  final int expensesCents;
+  final int netCents;
+  final List<PnlByCategory> byCategory;
+  final List<Expense> expenses;
+
+  factory PnlSummary.fromJson(Map<String, dynamic> json) {
+    return PnlSummary(
+      from: json['from'] as String? ?? '',
+      to: json['to'] as String? ?? '',
+      salesCents: (json['sales_cents'] as num?)?.toInt() ?? 0,
+      expensesCents: (json['expenses_cents'] as num?)?.toInt() ?? 0,
+      netCents: (json['net_cents'] as num?)?.toInt() ?? 0,
+      byCategory: (json['by_category'] as List<dynamic>? ?? [])
+          .whereType<Map>()
+          .map((e) => PnlByCategory.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      expenses: (json['expenses'] as List<dynamic>? ?? [])
+          .whereType<Map>()
+          .map((e) => Expense.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+    );
+  }
 }
 

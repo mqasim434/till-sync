@@ -37,6 +37,47 @@ export interface Category {
   created_at: string;
 }
 
+export interface ExpenseCategory {
+  id: string;
+  name: string;
+  sort_order: number;
+  created_at: string;
+}
+
+export interface Expense {
+  id: string;
+  title: string;
+  description: string | null;
+  category_id: string;
+  amount_cents: number;
+  image_url: string | null;
+  spent_at: string;
+  created_by_user_id: string | null;
+  created_at: string;
+  updated_at: string;
+  deleted: number;
+}
+
+export interface ExpenseView extends Expense {
+  category_name: string;
+}
+
+export interface PnlByCategory {
+  category_id: string;
+  name: string;
+  amount_cents: number;
+}
+
+export interface PnlSummary {
+  from: string;
+  to: string;
+  sales_cents: number;
+  expenses_cents: number;
+  net_cents: number;
+  by_category: PnlByCategory[];
+  expenses: ExpenseView[];
+}
+
 export interface Hall {
   id: string;
   name: string;

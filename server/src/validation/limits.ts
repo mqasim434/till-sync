@@ -28,6 +28,8 @@ export const Limits = {
   staffEmail: 120,
   staffJobTitle: 80,
   staffNotes: 400,
+  expenseTitle: 120,
+  expenseDescription: 400,
 } as const;
 
 export type LimitKey = keyof typeof Limits;

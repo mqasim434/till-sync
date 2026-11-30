@@ -180,6 +180,13 @@ class AdminSidebar extends ConsumerWidget {
                   label: 'Analytics',
                   onSelect: onSelect,
                 ),
+                _NavItem(
+                  section: AdminSection.expenses,
+                  current: section,
+                  icon: Icons.receipt_long_outlined,
+                  label: 'Expenses',
+                  onSelect: onSelect,
+                ),
                 const _GroupLabel('Team'),
                 _NavItem(
                   section: AdminSection.users,

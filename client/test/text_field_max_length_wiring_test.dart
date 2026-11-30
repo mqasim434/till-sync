@@ -101,4 +101,14 @@ void main() {
       ]);
     });
   });
+
+  group('expenses', () {
+    test('expense form fields use ValidationLimits', () {
+      expectContains('lib/presentation/admin/expenses_screen.dart', [
+        'maxLength: ValidationLimits.expenseTitle',
+        'maxLength: ValidationLimits.expenseDescription',
+        'maxLength: ValidationLimits.categoryName',
+      ]);
+    });
+  });
 }

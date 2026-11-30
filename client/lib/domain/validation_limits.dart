@@ -27,6 +27,8 @@ class ValidationLimits {
   static const staffEmail = 120;
   static const staffJobTitle = 80;
   static const staffNotes = 400;
+  static const expenseTitle = 120;
+  static const expenseDescription = 400;
 
   /// Menu search is client-only; keep typed queries bounded.
   static const menuSearch = 80;

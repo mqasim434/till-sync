@@ -43,5 +43,10 @@ void main() {
       expect(ValidationLimits.staffJobTitle, 80);
       expect(ValidationLimits.staffNotes, 400);
     });
+
+    test('expenses', () {
+      expect(ValidationLimits.expenseTitle, 120);
+      expect(ValidationLimits.expenseDescription, 400);
+    });
   });
 }

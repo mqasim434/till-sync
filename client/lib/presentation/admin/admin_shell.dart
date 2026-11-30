@@ -7,6 +7,7 @@ import '../../ui/widgets/app_shell.dart';
 import '../shared_widgets/menu_order_builder.dart';
 import 'analytics_screen.dart';
 import 'daily_report_screen.dart';
+import 'expenses_screen.dart';
 import 'halls_tables_screen.dart';
 import 'order_booth_screen.dart';
 import 'orders_screen.dart';
@@ -54,6 +55,8 @@ class _AdminShellState extends ConsumerState<AdminShell> {
         body = const DailyReportScreen();
       case AdminSection.analytics:
         body = const AnalyticsScreen();
+      case AdminSection.expenses:
+        body = const ExpensesScreen();
       case AdminSection.users:
         hint = 'Search users…';
         body = UsersScreen(query: _search);

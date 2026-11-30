@@ -43,6 +43,8 @@ describe('Limits constants (client parity)', () => {
     expect(Limits.diningTableName).toBe(40);
     expect(Limits.ingredientName).toBe(80);
     expect(Limits.inventoryNote).toBe(200);
+    expect(Limits.expenseTitle).toBe(120);
+    expect(Limits.expenseDescription).toBe(400);
   });
 });
 
