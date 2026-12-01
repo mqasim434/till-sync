@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:tillsync_core/tillsync_core.dart';
-import 'package:tillsync_ui/tillsync_ui.dart';
+import '../legacy/theme/app_colors.dart';
 import 'host_qr_scan_screen.dart';
 
 class ManualHostScreen extends ConsumerStatefulWidget {
@@ -129,7 +129,7 @@ class _ManualHostScreenState extends ConsumerState<ManualHostScreen> {
         ),
         const SizedBox(height: 6),
         Text(
-          isWaiterDevice
+          isWaiterApp
               ? 'This device needs to pair once with the TillSync host on the counter PC. It works without internet, on the same Wi-Fi.'
               : 'Auto-discovery did not find a TillSync host. Try again, or type the counter PC IP.',
           style: const TextStyle(

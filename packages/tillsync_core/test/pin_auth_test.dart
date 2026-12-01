@@ -5,15 +5,14 @@ import 'package:tillsync_core/domain/validation_limits.dart';
 
 void main() {
   group('isValidPin', () {
-    test('accepts ${ValidationLimits.pinMin}–${ValidationLimits.pinMax} digits', () {
-      expect(isValidPin('1' * ValidationLimits.pinMin), isTrue);
-      expect(isValidPin('1' * ValidationLimits.pinMax), isTrue);
-      expect(isValidPin('123456'), isTrue);
+    test('accepts 4–8 digits', () {
+      expect(isValidPin('1234'), isTrue);
+      expect(isValidPin('12345678'), isTrue);
     });
 
     test('rejects too short, too long, non-digits, and blank', () {
-      expect(isValidPin('1' * (ValidationLimits.pinMin - 1)), isFalse);
-      expect(isValidPin('1' * (ValidationLimits.pinMax + 1)), isFalse);
+      expect(isValidPin('123'), isFalse);
+      expect(isValidPin('123456789'), isFalse);
       expect(isValidPin('12ab'), isFalse);
       expect(isValidPin(''), isFalse);
       expect(isValidPin('  '), isFalse);
@@ -21,11 +20,7 @@ void main() {
   });
 
   group('verifyCachedPin', () {
-    late String hash;
-
-    setUp(() {
-      hash = BCrypt.hashpw('1234', BCrypt.gensalt());
-    });
+    final hash = BCrypt.hashpw('1234', BCrypt.gensalt());
 
     test('accepts correct PIN for an active user', () {
       expect(
@@ -54,36 +49,28 @@ void main() {
     });
 
     test('rejects invalid PIN length before bcrypt', () {
-      expect(verifyCachedPin(pin: '12', pinHash: hash, active: true), isFalse);
-    });
-  });
-
-  group('adminAllowedOnDevice', () {
-    test('blocks admin on waiter device', () {
       expect(
-        adminAllowedOnDevice(isWaiterDevice: true, isAdmin: true),
+        verifyCachedPin(pin: '12', pinHash: hash, active: true),
         isFalse,
       );
     });
-
-    test('allows waiter on waiter device and admin on admin device', () {
-      expect(
-        adminAllowedOnDevice(isWaiterDevice: true, isAdmin: false),
-        isTrue,
-      );
-      expect(
-        adminAllowedOnDevice(isWaiterDevice: false, isAdmin: true),
-        isTrue,
-      );
-    });
   });
 
-  group('roleAllowedOnDevice', () {
-    test('admin only on desktop; waiter only on phone/tablet', () {
+  group('adminAllowedOnDevice / roleAllowedOnDevice', () {
+    test('Phase 2: both roles allowed on either form factor', () {
+      expect(adminAllowedOnDevice(isWaiterDevice: true, isAdmin: true), isTrue);
+      expect(adminAllowedOnDevice(isWaiterDevice: true, isAdmin: false), isTrue);
+      expect(adminAllowedOnDevice(isWaiterDevice: false, isAdmin: true), isTrue);
+
       expect(roleAllowedOnDevice(isWaiterDevice: false, isAdmin: true), isTrue);
       expect(roleAllowedOnDevice(isWaiterDevice: true, isAdmin: false), isTrue);
-      expect(roleAllowedOnDevice(isWaiterDevice: true, isAdmin: true), isFalse);
-      expect(roleAllowedOnDevice(isWaiterDevice: false, isAdmin: false), isFalse);
+      expect(roleAllowedOnDevice(isWaiterDevice: true, isAdmin: true), isTrue);
+      expect(roleAllowedOnDevice(isWaiterDevice: false, isAdmin: false), isTrue);
+    });
+
+    test('pin length constants still match ValidationLimits', () {
+      expect(ValidationLimits.pinMin, 4);
+      expect(ValidationLimits.pinMax, 8);
     });
   });
 }

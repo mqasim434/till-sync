@@ -6,7 +6,9 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 
 import 'package:tillsync_core/tillsync_core.dart';
-import 'package:tillsync_ui/tillsync_ui.dart';
+import '../theme/tillsync_tokens.dart';
+import '../widgets/ui/glass_panel.dart';
+import '../widgets/ui/till_wallpaper.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -110,7 +112,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   Future<void> _submit() async {
     if (_busy) return;
     if (_name.text.trim().isEmpty) {
-      setState(() => _error = isWaiterDevice ? 'Enter your waiter name.' : 'Enter your admin name.');
+      setState(() => _error = isWaiterApp ? 'Enter your waiter name.' : 'Enter your admin name.');
       return;
     }
     if (!isValidPin(_pin)) {
@@ -304,7 +306,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                   style: TsText.body.copyWith(color: Colors.white),
                                   cursorColor: TsColors.accent,
                                   decoration: InputDecoration(
-                                    hintText: isWaiterDevice ? 'Waiter name' : 'Admin name',
+                                    hintText: isWaiterApp ? 'Waiter name' : 'Admin name',
                                     hintStyle: TsText.body.copyWith(color: TsColors.glassText2),
                                     counterText: '',
                                     filled: true,
@@ -354,7 +356,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ),
                       const SizedBox(height: 28),
                       Text(
-                        '$venue · ${isWaiterDevice ? 'Waiter tablet' : 'Counter PC'}',
+                        '$venue · ${isWaiterApp ? 'Waiter tablet' : 'Counter PC'}',
                         style: TsText.caption.copyWith(color: TsColors.glassText2),
                       ),
                       const SizedBox(height: 24),

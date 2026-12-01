@@ -1,5 +1,5 @@
 name: tillsync_admin
-description: TillSync admin app — desktop POS + waiter tablet for LAN.
+description: TillSync admin app — desktop POS for the counter PC.
 publish_to: "none"
 version: 1.0.0+1
 

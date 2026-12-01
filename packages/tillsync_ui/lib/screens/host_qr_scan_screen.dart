@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
-import 'package:tillsync_ui/tillsync_ui.dart';
+import '../theme/app_theme.dart';
 
 /// Scans the Settings pairing QR (`tillsync://pair?...` or legacy `ip:port`).
 class HostQrScanScreen extends StatefulWidget {

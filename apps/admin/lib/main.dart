@@ -12,6 +12,7 @@ import 'package:tillsync_core/tillsync_core.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  tillsyncAppId = TillSyncAppId.admin;
 
   FlutterError.onError = (details) {
     FlutterError.presentError(details);

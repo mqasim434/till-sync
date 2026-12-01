@@ -4,7 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:tillsync_core/tillsync_core.dart';
-import 'package:tillsync_ui/tillsync_ui.dart';
+import '../legacy/theme/app_colors.dart';
+import '../legacy/widgets/money_text.dart';
+import '../legacy/widgets/qty_stepper.dart';
+import '../shared/product_photo.dart';
 
 class MenuOrderBuilder extends ConsumerStatefulWidget {
   const MenuOrderBuilder({

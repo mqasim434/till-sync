@@ -7,18 +7,23 @@ import 'package:flutter_test/flutter_test.dart';
 /// (e.g. settings address was rejected at 241 chars in production).
 void main() {
   final cwd = Directory.current.path;
-  final root = cwd.endsWith('admin')
+  final adminRoot = cwd.endsWith('admin')
       ? Directory.current
       : Directory('$cwd/apps/admin');
+  final repoRoot = cwd.endsWith('admin')
+      ? adminRoot.parent.parent
+      : Directory(cwd);
+  final uiRoot = Directory('${repoRoot.path}/packages/tillsync_ui');
 
-  String read(String relative) {
-    final file = File('${root.path}/$relative');
+  String read(String relative, {Directory? root}) {
+    final base = root ?? adminRoot;
+    final file = File('${base.path}/$relative');
     expect(file.existsSync(), isTrue, reason: 'missing $relative');
     return file.readAsStringSync();
   }
 
-  void expectContains(String relative, List<String> needles) {
-    final src = read(relative);
+  void expectContains(String relative, List<String> needles, {Directory? root}) {
+    final src = read(relative, root: root);
     for (final needle in needles) {
       expect(
         src.contains(needle),
@@ -41,11 +46,12 @@ void main() {
   group('cart / orders', () {
     test('table/ref and customer name use ValidationLimits', () {
       expectContains(
-        'lib/presentation/shared_widgets/menu_order_builder.dart',
+        'lib/screens/menu_order_builder.dart',
         [
           'maxLength: ValidationLimits.tableNumber',
           'maxLength: ValidationLimits.orderNote',
         ],
+        root: uiRoot,
       );
     });
   });
@@ -67,9 +73,11 @@ void main() {
         'maxLength: ValidationLimits.userName',
         'maxLength: ValidationLimits.pinMax',
       ]);
-      expectContains('lib/presentation/auth/login_screen.dart', [
-        'maxLength: ValidationLimits.userName',
-      ]);
+      expectContains(
+        'lib/screens/login_screen.dart',
+        ['maxLength: ValidationLimits.userName'],
+        root: uiRoot,
+      );
     });
   });
 

@@ -25,15 +25,13 @@ bool verifyCachedPin({
   }
 }
 
-/// Admin accounts must not sign in on waiter-only devices.
+/// Phase 2+: apps are separate binaries. Both roles may sign in; each app's
+/// shell routes admins / waiters to the right UX (e.g. AdminOnTabletScreen).
 bool adminAllowedOnDevice({required bool isWaiterDevice, required bool isAdmin}) {
-  if (isWaiterDevice && isAdmin) return false;
   return true;
 }
 
-/// Temporary device lock: admin → desktop only; waiter → phone/tablet only.
+/// Phase 2+: allow admin and waiter on either app; UI decides the screen.
 bool roleAllowedOnDevice({required bool isWaiterDevice, required bool isAdmin}) {
-  if (isWaiterDevice && isAdmin) return false;
-  if (!isWaiterDevice && !isAdmin) return false;
   return true;
 }

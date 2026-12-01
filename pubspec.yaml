@@ -8,3 +8,4 @@ workspace:
   - packages/tillsync_core
   - packages/tillsync_ui
   - apps/admin
+  - apps/waiter

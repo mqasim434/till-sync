@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:tillsync_core/tillsync_core.dart';
-import 'package:tillsync_ui/tillsync_ui.dart';
-import '../shared_widgets/manual_host_screen.dart';
+import '../legacy/theme/app_colors.dart';
+import 'manual_host_screen.dart';
 
 class HostSetupScreen extends ConsumerStatefulWidget {
   const HostSetupScreen({super.key});

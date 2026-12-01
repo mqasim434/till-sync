@@ -1,4 +1,4 @@
-package com.airafy.tillsync_client
+package com.tillsync.waiter
 
 import io.flutter.embedding.android.FlutterActivity
 

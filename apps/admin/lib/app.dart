@@ -1,20 +1,30 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tillsync_core/tillsync_core.dart';
 import 'package:tillsync_ui/tillsync_ui.dart';
 
 import 'presentation/admin/admin_shell.dart';
-import 'presentation/auth/admin_on_tablet_screen.dart';
-import 'presentation/auth/host_setup_screen.dart';
-import 'presentation/auth/login_screen.dart';
+import 'presentation/auth/install_waiter_app_screen.dart';
 import 'presentation/auth/waiter_on_desktop_screen.dart';
-import 'presentation/waiter/waiter_shell.dart';
 
 class TillSyncApp extends ConsumerWidget {
   const TillSyncApp({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Admin binary is for the counter PC only.
+    if (!kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS)) {
+      return MaterialApp(
+        title: 'TillSync',
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light(),
+        home: const InstallWaiterAppScreen(),
+      );
+    }
+
     ref.watch(syncControllerProvider);
     final session = ref.watch(sessionProvider);
 
@@ -24,11 +34,9 @@ class TillSyncApp extends ConsumerWidget {
     } else if (!session.isLoggedIn) {
       home = const LoginScreen();
     } else if (session.role == UserRole.admin) {
-      home = isWaiterDevice ? const AdminOnTabletScreen() : const AdminShell();
+      home = const AdminShell();
     } else {
-      home = isWaiterDevice
-          ? const WaiterShell()
-          : const WaiterOnDesktopScreen();
+      home = const WaiterOnDesktopScreen();
     }
 
     return MaterialApp(

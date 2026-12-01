@@ -35,6 +35,23 @@
       "program": "lib/main.dart",
       "flutterMode": "release",
       "stopOnEntry": false
+    },
+    {
+      "name": "waiter",
+      "cwd": "apps/waiter",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main.dart",
+      "stopOnEntry": false
+    },
+    {
+      "name": "waiter (release mode)",
+      "cwd": "apps/waiter",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main.dart",
+      "flutterMode": "release",
+      "stopOnEntry": false
     }
   ]
 }

@@ -6,7 +6,6 @@ import 'package:intl/intl.dart';
 
 import 'package:tillsync_core/tillsync_core.dart';
 import 'package:tillsync_ui/tillsync_ui.dart';
-import '../shared_widgets/menu_order_builder.dart';
 import 'finish_bill_dialog.dart';
 
 bool _isOrderMissingOnHost(Object error) {

@@ -1,7 +1,9 @@
 library tillsync_core;
 
+export 'app_kind.dart';
 export 'device.dart';
 export 'host_process.dart';
+export 'noop_host_process.dart';
 export 'providers.dart';
 
 export 'domain/floor_selection.dart';
