@@ -1,6 +1,6 @@
 # TillSync
 
-Offline LAN point-of-sale. The **admin desktop** runs the host (Node.js, source of truth) and the full admin app. **Waiter tablets** run the same Flutter client, narrowed to login + order building.
+Offline LAN point-of-sale. The **admin desktop** runs the host (Node.js, source of truth) and the full admin app. **Waiter tablets** run the separate TillSync Waiter app.
 
 ```
 [Waiter tablet]  -- REST + WebSocket --  [LAN]  --  [Admin desktop: Flutter + Node host]
@@ -37,17 +37,31 @@ On first boot the host seeds a default admin user named `Admin` with PIN `1234`.
 | `CUSTOMER_PRINTER` / `KITCHEN_PRINTER` | unset | ESC/POS paths |
 | `LOG_LEVEL` | `info` | Pino log level |
 
-### 2. Client
+### 2. Flutter workspace
+
+From the repo root:
 
 ```bash
-cd client
-flutter pub get
+dart pub get
+cd packages/tillsync_core
 dart run build_runner build --delete-conflicting-outputs
-flutter run -d windows
-# or: flutter run -d <android-tablet>
 ```
 
-Pair to the host (auto-discovery or IP), then sign in with name + PIN. Admins get Menu, Products, Orders, Analytics, Users, Settings. Waiters get the order-building menu only.
+**Admin (Windows counter PC):**
+
+```bash
+cd apps/admin
+flutter run -d windows
+```
+
+**Waiter (Android tablet):**
+
+```bash
+cd apps/waiter
+flutter run -d <android-tablet>
+```
+
+Pair to the host (auto-discovery or IP), then sign in with name + PIN. Admins on the counter PC get the full launcher. Waiters on tablets get menu + today's orders.
 
 ## Production deploy
 
@@ -56,7 +70,11 @@ See **[DEPLOY.md](DEPLOY.md)** for the full client-laptop + waiter-tablet instal
 ## Layout
 
 ```
-server/     Node.js + Fastify host
-client/     Flutter admin desktop + waiter tablet
-DEPLOY.md   Production deployment guide
+pubspec.yaml              Dart pub workspace root
+packages/tillsync_core/   Models, API, sync, Drift DB, providers
+packages/tillsync_ui/     Tokens, fonts, widget kit, shared screens
+apps/admin/               Admin desktop (Windows) — starts Node host
+apps/waiter/              Waiter tablet (Android)
+server/                   Node.js + Fastify host
+DEPLOY.md                 Production deployment guide
 ```

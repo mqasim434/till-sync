@@ -1,0 +1,11 @@
+name: tillsync_workspace
+publish_to: none
+
+environment:
+  sdk: ^3.8.0
+
+workspace:
+  - packages/tillsync_core
+  - packages/tillsync_ui
+  - apps/admin
+  - apps/waiter

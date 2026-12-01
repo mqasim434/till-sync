@@ -3,7 +3,7 @@
 Offline LAN POS. One **counter Windows laptop** runs the admin app + Node host. **Waiter tablets** only run the Flutter client.
 
 ```
-[Waiter tablet]  -- REST + WebSocket --  [LAN]  --  [Counter PC: tillsync_client.exe + Node host]
+[Waiter tablet]  -- REST + WebSocket --  [LAN]  --  [Counter PC: tillsync_admin.exe + Node host]
  local cache + outbox                              mDNS: tillsync-host
                                                    SQLite + printers + backups
 ```
@@ -45,28 +45,29 @@ Confirm:
 ### 2. Build the Windows admin app
 
 ```bash
-cd client
-flutter pub get
+dart pub get
+cd packages/tillsync_core
 dart run build_runner build
+cd ../../apps/admin
 flutter build windows --release
 ```
 
 Release folder:
 
-`client/build/windows/x64/runner/Release/`
+`apps/admin/build/windows/x64/runner/Release/`
 
-Contains `tillsync_client.exe` plus required DLLs and `data/`.
+Contains `tillsync_admin.exe` plus required DLLs and `data/`.
 
-### 3. Build the waiter APK (optional)
+### 3. Build the waiter APK
 
 ```bash
-cd client
+cd apps/waiter
 flutter build apk --release
 ```
 
 APK:
 
-`client/build/app/outputs/flutter-apk/app-release.apk`
+`apps/waiter/build/app/outputs/flutter-apk/app-release.apk`
 
 ### 4. Assemble a deploy zip
 
@@ -74,7 +75,7 @@ Create a folder like `TillSync-Deploy/` :
 
 ```
 TillSync-Deploy/
-  tillsync_client.exe
+  tillsync_admin.exe
   flutter_windows.dll
   ... (ALL files from Release/)
   data/
@@ -85,7 +86,7 @@ TillSync-Deploy/
     package-lock.json
     .env.example          (optional)
   waiter/
-    app-release.apk       (optional)
+    app-release.apk
   Node-LTS-installer.msi  (optional, take offline)
 ```
 
@@ -114,7 +115,7 @@ Example layout:
 
 ```
 C:\TillSync\
-  tillsync_client.exe
+  tillsync_admin.exe
   flutter_windows.dll
   ...
   data\
@@ -147,7 +148,7 @@ New-NetFirewallRule -DisplayName "TillSync Host Discovery UDP" -Direction Inboun
 
 ### 5. First launch
 
-1. Run `tillsync_client.exe`
+1. Run `tillsync_admin.exe`
 2. The app auto-starts the Node host (`http://127.0.0.1:3000`)
 3. Pair / connect to local host if prompted
 4. Sign in:
@@ -239,7 +240,7 @@ On your build PC:
 2. On site: **quit TillSync** (stops using the host)
 3. Replace exe folder files + `server\dist` (and `node_modules` if dependencies changed)
 4. Do **not** overwrite `server\data\` or `server\backups\` unless restoring intentionally
-5. Relaunch `tillsync_client.exe`
+5. Relaunch `tillsync_admin.exe`
 
 ### Host port
 

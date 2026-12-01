@@ -2,33 +2,54 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "client (no debugger)",
-      "cwd": "client",
+      "name": "admin (no debugger)",
+      "cwd": "apps/admin",
       "request": "launch",
       "type": "dart",
+      "program": "lib/main.dart",
       "stopOnEntry": false,
       "noDebug": true
     },
     {
-      "name": "client",
-      "cwd": "client",
+      "name": "admin",
+      "cwd": "apps/admin",
       "request": "launch",
       "type": "dart",
+      "program": "lib/main.dart",
       "stopOnEntry": false
     },
     {
-      "name": "client (profile mode)",
-      "cwd": "client",
+      "name": "admin (profile mode)",
+      "cwd": "apps/admin",
       "request": "launch",
       "type": "dart",
+      "program": "lib/main.dart",
       "flutterMode": "profile",
       "stopOnEntry": false
     },
     {
-      "name": "client (release mode)",
-      "cwd": "client",
+      "name": "admin (release mode)",
+      "cwd": "apps/admin",
       "request": "launch",
       "type": "dart",
+      "program": "lib/main.dart",
+      "flutterMode": "release",
+      "stopOnEntry": false
+    },
+    {
+      "name": "waiter",
+      "cwd": "apps/waiter",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main.dart",
+      "stopOnEntry": false
+    },
+    {
+      "name": "waiter (release mode)",
+      "cwd": "apps/waiter",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main.dart",
       "flutterMode": "release",
       "stopOnEntry": false
     }

@@ -1,0 +1,38 @@
+name: tillsync_core
+description: TillSync shared domain, API, sync engine, Drift DB, and providers.
+publish_to: none
+version: 1.0.0
+
+environment:
+  sdk: ^3.8.0
+
+resolution: workspace
+
+dependencies:
+  flutter:
+    sdk: flutter
+  drift: ^2.26.0
+  sqlite3_flutter_libs: ^0.5.32
+  path_provider: ^2.1.5
+  path: ^1.9.1
+  flutter_riverpod: ^2.6.1
+  riverpod: ^2.6.1
+  web_socket_channel: ^3.0.3
+  dio: ^5.8.0+1
+  multicast_dns: ^0.3.2+7
+  connectivity_plus: ^6.1.4
+  uuid: ^4.5.1
+  shared_preferences: ^2.5.3
+  intl: ^0.20.2
+  bcrypt: ^1.1.3
+  audioplayers: ^6.4.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+  drift_dev: ^2.26.0
+  build_runner: ^2.4.15
+
+flutter:
+  uses-material-design: true

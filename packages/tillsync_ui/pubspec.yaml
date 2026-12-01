@@ -1,0 +1,44 @@
+name: tillsync_ui
+description: TillSync design tokens, fonts, shared widget kit, and shared screens.
+publish_to: none
+version: 1.0.0
+
+environment:
+  sdk: ^3.8.0
+
+resolution: workspace
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_riverpod: ^2.6.1
+  dio: ^5.8.0+1
+  intl: ^0.20.2
+  lucide_icons: ^0.257.0
+  mobile_scanner: ^7.4.2
+  uuid: ^4.5.1
+  window_manager: ^0.5.2
+  tillsync_core:
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: fonts/Inter_400Regular.ttf
+          weight: 400
+        - asset: fonts/Inter_500Medium.ttf
+          weight: 500
+        - asset: fonts/Inter_600SemiBold.ttf
+          weight: 600
+    - family: SpaceGrotesk
+      fonts:
+        - asset: fonts/SpaceGrotesk_500Medium.ttf
+          weight: 500
+        - asset: fonts/SpaceGrotesk_600SemiBold.ttf
+          weight: 600
