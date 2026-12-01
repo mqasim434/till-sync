@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=390">
+<title>Customer ordering cart</title>
+<link rel="stylesheet" href="../../fonts/fonts.css">
+<style>
+body{margin:0;background:#0B1F22}
+a{color:#9A5B00}a:hover{color:#6B3F00}
+.b{height:40px;padding:0 16px;border-radius:10px;border:1px solid #D9D4C8;background:#fff;color:#1F1F1C;font:600 14px Inter,sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.chip{padding:7px 14px;border-radius:999px;border:1px solid #E2DED4;background:#fff;color:#2B2B28;font:500 13px Inter,sans-serif;cursor:pointer;white-space:nowrap}
+.on{background:#1F1F1C;color:#fff;border-color:#1F1F1C}
+.card{background:#fff;border:1px solid #E7E3DA;border-radius:16px;padding:18px;box-sizing:border-box}
+.k{font-size:13px;color:#55524A}.v{font:600 26px 'Space Grotesk',sans-serif;margin-top:4px;color:#1F1F1C}
+.t{width:100%;border-collapse:collapse;font-size:14px}.t th{text-align:left;font:600 12px Inter,sans-serif;color:#55524A;padding:10px 12px;border-bottom:1px solid #E7E3DA}.t td{padding:11px 12px;border-bottom:1px solid #F1EEE6;color:#1F1F1C;white-space:nowrap}
+.pill{display:inline-block;padding:3px 10px;border-radius:999px;font:600 12px Inter,sans-serif;white-space:nowrap;align-self:flex-start}
+.in{height:40px;box-sizing:border-box;padding:0 12px;border:1px solid #D9D4C8;border-radius:10px;font:400 14px Inter,sans-serif;background:#fff;color:#1F1F1C;width:100%}
+.lbl{display:flex;flex-direction:column;gap:6px;font:500 13px Inter,sans-serif;color:#3D3A33}
+.nav{display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;border-radius:10px;border:0;background:none;font:500 14px Inter,sans-serif;color:#3D3A33;text-align:left;cursor:pointer}
+.nav.sel{background:#E9E5DB;color:#1F1F1C;font-weight:600}
+</style>
+</head>
+<body>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; font-family: Inter, sans-serif; color: #1F1F1C; background: #F7F5F0; border-radius: 44px; display: flex; flex-direction: column">
+<div style="position: relative; flex: none; padding: 52px 20px 20px; color: #fff"><svg aria-hidden="true" viewBox="0 0 390 220" preserveAspectRatio="xMidYMid slice" style="position: absolute; inset: 0; width: 100%; height: 100%">
+<rect width="390" height="220" fill="#0F2A2E"></rect><circle cx="310" cy="60" r="30" fill="#F2D7A6" opacity="0.85"></circle>
+<path d="M0 150 L70 120 L140 145 L210 110 L280 140 L390 115 L390 220 L0 220 Z" fill="#163F42"></path>
+<path d="M0 185 L90 160 L180 190 L270 165 L390 185 L390 220 L0 220 Z" fill="#11342F"></path></svg><div style="position: relative"><div style="display: flex; align-items: center; gap: 12px"><a href="../customer-app/CustomerMenu.html" aria-label="Back to menu" style="width: 40px; height: 40px; border-radius: 12px; background: rgba(255,255,255,0.16); color: #fff; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"></path></svg></a><div style="font: 600 22px 'Space Grotesk', sans-serif">Your order</div></div></div></div>
+<div style="flex: 1; min-height: 0; padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; margin-top: -14px; border-radius: 24px 24px 0 0; background: #F7F5F0; position: relative">
+<div style="background: #fff; border: 1px solid #E7E3DA; border-radius: 18px; padding: 6px 14px">
+<div style="display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #F1EEE6; font-size: 14px"><span>1 × Chicken sajji, full</span><span>2,400</span></div>
+<div style="display: flex; justify-content: space-between; padding: 10px 0; font-size: 14px"><span>4 × Roghni naan</span><span>320</span></div></div>
+<label class="lbl">Note for the kitchen<input class="in" placeholder="e.g. less spicy" style="height: 46px; border-radius: 14px"></label>
+<div style="background: #fff; border: 1px solid #E7E3DA; border-radius: 18px; padding: 14px; display: flex; gap: 10px; align-items: center"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11z M12 12.5a2.5 2.5 0 1 0 0-5a2.5 2.5 0 0 0 0 5z"></path></svg><div style="flex: 1"><div style="font-size: 14px; font-weight: 600">Deliver to</div><div style="font-size: 13px; color: #55524A">House 21, Street 4, Model Town · 0300 1112233</div></div></div>
+<fieldset style="border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px"><legend style="font: 600 14px Inter, sans-serif; margin-bottom: 8px">Payment</legend>
+<label style="display: flex; gap: 10px; align-items: center; padding: 12px 14px; border-radius: 14px; border: 2px solid #1F1F1C; background: #fff; font-size: 14px"><input type="radio" name="pay" checked> Cash on delivery</label>
+<label style="display: flex; gap: 10px; align-items: center; padding: 12px 14px; border-radius: 14px; border: 1px solid #E2DED4; background: #fff; font-size: 14px"><input type="radio" name="pay"> Bank transfer or wallet</label></fieldset>
+<div style="display: flex; flex-direction: column; gap: 6px; font-size: 14px">
+<div style="display: flex; justify-content: space-between; color: #55524A"><span>Subtotal</span><span>PKR 2,720</span></div>
+<div style="display: flex; justify-content: space-between; color: #55524A"><span>Delivery</span><span>PKR 100</span></div>
+<div style="display: flex; justify-content: space-between; font: 600 20px 'Space Grotesk', sans-serif"><span>Total</span><span>PKR 2,820</span></div></div>
+<span style="flex: 1"></span>
+<a href="../customer-app/CustomerTrack.html" style="height: 58px; flex: none; border: 0; background: #F2A541; color: #2A1A00; font: 600 16px Inter, sans-serif; cursor: pointer; border-radius: 16px; text-decoration: none; display: flex; align-items: center; justify-content: center; margin-bottom: 12px">Place order</a>
+</div>
+
+</div>
+</body>
+</html>

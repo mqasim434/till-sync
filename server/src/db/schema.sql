@@ -68,6 +68,44 @@ CREATE TABLE IF NOT EXISTS stock_movements (
   created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS ingredients (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  unit TEXT NOT NULL,
+  stock_qty REAL NOT NULL DEFAULT 0,
+  low_stock_qty REAL NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS recipes (
+  id TEXT PRIMARY KEY,
+  product_id TEXT NOT NULL,
+  variant_id TEXT,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS recipe_lines (
+  id TEXT PRIMARY KEY,
+  recipe_id TEXT NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+  ingredient_id TEXT NOT NULL REFERENCES ingredients(id),
+  qty REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ingredient_movements (
+  id TEXT PRIMARY KEY,
+  ingredient_id TEXT NOT NULL,
+  delta REAL NOT NULL,
+  reason TEXT NOT NULL,
+  order_id TEXT,
+  note TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_recipes_product_id ON recipes(product_id);
+CREATE INDEX IF NOT EXISTS idx_recipe_lines_recipe_id ON recipe_lines(recipe_id);
+CREATE INDEX IF NOT EXISTS idx_ingredient_movements_ingredient_id ON ingredient_movements(ingredient_id);
+
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -98,6 +136,27 @@ CREATE TABLE IF NOT EXISTS dining_tables (
   UNIQUE(hall_id, name)
 );
 
+CREATE TABLE IF NOT EXISTS expense_categories (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS expenses (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  description TEXT,
+  category_id TEXT NOT NULL REFERENCES expense_categories(id),
+  amount_cents INTEGER NOT NULL,
+  image_url TEXT,
+  spent_at TEXT NOT NULL,
+  created_by_user_id TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders(created_at);
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
 CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items(order_id);
@@ -105,3 +164,5 @@ CREATE INDEX IF NOT EXISTS idx_stock_movements_product_id ON stock_movements(pro
 CREATE INDEX IF NOT EXISTS idx_products_category ON products(category);
 CREATE INDEX IF NOT EXISTS idx_users_name ON users(name);
 CREATE INDEX IF NOT EXISTS idx_dining_tables_hall_id ON dining_tables(hall_id);
+CREATE INDEX IF NOT EXISTS idx_expenses_spent_at ON expenses(spent_at);
+CREATE INDEX IF NOT EXISTS idx_expenses_category_id ON expenses(category_id);

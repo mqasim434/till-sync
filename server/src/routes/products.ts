@@ -5,22 +5,24 @@ import { products } from '../db/db';
 import { HttpError } from '../middleware/errorHandler';
 import { requireAdmin } from '../middleware/auth';
 import { broadcast } from '../ws/broadcast';
+import { Limits } from '../validation/limits';
 
-const upsertBody = z.object({
+export const productUpsertBody = z.object({
   id: z.string().uuid().optional(),
-  name: z.string().min(1).max(120),
+  name: z.string().min(1).max(Limits.productName),
   price_cents: z.number().int().nonnegative(),
-  stock_qty: z.number().int(),
-  category: z.string().max(40).nullable().optional(),
-  description: z.string().max(400).nullable().optional(),
-  image_url: z.string().max(2000).nullable().optional(),
+  /** Optional: omit to preserve existing qty (stock is managed on Stock tab). */
+  stock_qty: z.number().int().nonnegative().optional(),
+  category: z.string().max(Limits.categoryName).nullable().optional(),
+  description: z.string().max(Limits.orderNote).nullable().optional(),
+  image_url: z.string().max(Limits.imageUrl).nullable().optional(),
   available: z.boolean().optional(),
   track_qty: z.boolean().optional(),
   variants: z
     .array(
       z.object({
         id: z.string().min(1),
-        name: z.string().min(1).max(80),
+        name: z.string().min(1).max(Limits.variantName),
         price_cents: z.number().int().nonnegative(),
       }),
     )
@@ -34,14 +36,16 @@ export const productRoutes: FastifyPluginAsync = async (app) => {
 
   app.post('/api/products', async (request, reply) => {
     requireAdmin(request);
-    const body = upsertBody.parse(request.body);
+    const body = productUpsertBody.parse(request.body);
     const now = new Date().toISOString();
+    const id = body.id ?? randomUUID();
+    const existing = products.getById(id);
     const saved = products.upsert({
-      id: body.id ?? randomUUID(),
+      id,
       name: body.name,
       sku: null,
       price_cents: body.price_cents,
-      stock_qty: body.stock_qty,
+      stock_qty: body.stock_qty ?? existing?.stock_qty ?? 0,
       category: body.category ?? null,
       description: body.description ?? null,
       image_url: body.image_url ?? null,

@@ -11,15 +11,25 @@ import type {
   DiningTableView,
   Employee,
   EmployeePublic,
+  Expense,
+  ExpenseCategory,
+  ExpenseView,
   FloorPlan,
   Hall,
   HostSettings,
+  Ingredient,
+  IngredientMovement,
+  IngredientUnit,
   Order,
   OrderItem,
   OrderItemView,
   OrderWithItems,
   Product,
   PublicUser,
+  Recipe,
+  RecipeLine,
+  RecipeLineView,
+  RecipeView,
   SalarySlip,
   SalarySlipView,
   StockMovement,
@@ -29,8 +39,14 @@ import type {
 
 const SCHEMA_VERSION = 2;
 
-const dataDir = path.resolve(__dirname, '../../data');
-const dbPath = path.join(dataDir, 'tillsync.sqlite');
+/** Override with TILLSYNC_DB_PATH for tests (temp file). Default: server/data/tillsync.sqlite */
+const configuredDbPath = process.env.TILLSYNC_DB_PATH?.trim();
+const dataDir = configuredDbPath
+  ? path.dirname(path.resolve(configuredDbPath))
+  : path.resolve(__dirname, '../../data');
+const dbPath = configuredDbPath
+  ? path.resolve(configuredDbPath)
+  : path.join(dataDir, 'tillsync.sqlite');
 
 if (!fs.existsSync(dataDir)) {
   fs.mkdirSync(dataDir, { recursive: true });
@@ -190,10 +206,90 @@ function ensureColumns(): void {
   if (!columnExists('salary_slips', 'days_worked')) {
     db.exec(`ALTER TABLE salary_slips ADD COLUMN days_worked INTEGER NOT NULL DEFAULT 0`);
   }
+  ensureInventoryTables();
+  ensureExpenseTables();
   dropStaffProductForeignKeys();
   // Must run AFTER FK rebuild — that rebuild used to drop these columns.
   ensurePaymentColumns();
   backfillDisplayNumbers();
+}
+
+function ensureInventoryTables(): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS ingredients (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE,
+      unit TEXT NOT NULL,
+      stock_qty REAL NOT NULL DEFAULT 0,
+      low_stock_qty REAL NOT NULL DEFAULT 0,
+      active INTEGER NOT NULL DEFAULT 1,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS recipes (
+      id TEXT PRIMARY KEY,
+      product_id TEXT NOT NULL,
+      variant_id TEXT,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS recipe_lines (
+      id TEXT PRIMARY KEY,
+      recipe_id TEXT NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+      ingredient_id TEXT NOT NULL REFERENCES ingredients(id),
+      qty REAL NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS ingredient_movements (
+      id TEXT PRIMARY KEY,
+      ingredient_id TEXT NOT NULL,
+      delta REAL NOT NULL,
+      reason TEXT NOT NULL,
+      order_id TEXT,
+      note TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_recipes_product_id ON recipes(product_id);
+    CREATE INDEX IF NOT EXISTS idx_recipe_lines_recipe_id ON recipe_lines(recipe_id);
+    CREATE INDEX IF NOT EXISTS idx_ingredient_movements_ingredient_id ON ingredient_movements(ingredient_id);
+  `);
+}
+
+function ensureExpenseTables(): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS expense_categories (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS expenses (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      description TEXT,
+      category_id TEXT NOT NULL REFERENCES expense_categories(id),
+      amount_cents INTEGER NOT NULL,
+      image_url TEXT,
+      spent_at TEXT NOT NULL,
+      created_by_user_id TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      deleted INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_expenses_spent_at ON expenses(spent_at);
+    CREATE INDEX IF NOT EXISTS idx_expenses_category_id ON expenses(category_id);
+  `);
+  seedExpenseCategories();
+}
+
+function seedExpenseCategories(): void {
+  const count = db.prepare('SELECT COUNT(*) AS c FROM expense_categories').get() as { c: number };
+  if (count.c > 0) return;
+  const now = new Date().toISOString();
+  const defaults = ['Rent', 'Utilities', 'Supplies', 'Wages', 'Other'];
+  const insert = db.prepare(
+    `INSERT INTO expense_categories (id, name, sort_order, created_at) VALUES (?, ?, ?, ?)`,
+  );
+  defaults.forEach((name, i) => {
+    insert.run(randomUUID(), name, i, now);
+  });
 }
 
 function ensurePaymentColumns(): void {
@@ -368,12 +464,9 @@ function seedSettings(): void {
   const insert = db.prepare(
     `INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)`,
   );
-  insert.run('restaurant_name', process.env.LOCATION_NAME ?? 'Jugnoo Sajji');
-  insert.run('contact_phone', '03296363486');
-  insert.run(
-    'address',
-    'Jugnoo Sajji Near askari bank Burj Usman plaza Daulat Nagar',
-  );
+  insert.run('restaurant_name', process.env.LOCATION_NAME ?? 'TillSync');
+  insert.run('contact_phone', '');
+  insert.run('address', '');
   insert.run('customer_printer', process.env.CUSTOMER_PRINTER ?? process.env.PRINTER_INTERFACE ?? '');
   insert.run('kitchen_printer', process.env.KITCHEN_PRINTER ?? process.env.PRINTER_INTERFACE ?? '');
   insert.run('tax_bps', '0');
@@ -381,16 +474,19 @@ function seedSettings(): void {
   insert.run('service_charge_mode', 'manual');
   insert.run('service_charge_bps', '0');
   db.prepare(`UPDATE settings SET value = '0' WHERE key = 'tax_bps' AND value = '800'`).run();
+  // Retire old venue branding defaults.
   db.prepare(
-    `UPDATE settings SET value = 'Jugnoo Sajji' WHERE key = 'restaurant_name' AND value IN ('The Daily Grind', 'TillSync', '')`,
+    `UPDATE settings SET value = 'TillSync'
+     WHERE key = 'restaurant_name'
+       AND (
+         value IN ('The Daily Grind', 'Jugnoo Sajji', 'Jugno Sajji', '')
+         OR lower(value) LIKE '%jugno%'
+       )`,
   ).run();
-  // Fill contact/address if missing or blank from older installs.
   db.prepare(
-    `UPDATE settings SET value = '03296363486' WHERE key = 'contact_phone' AND (value IS NULL OR value = '')`,
-  ).run();
-  db.prepare(
-    `UPDATE settings SET value = 'Jugnoo Sajji Near askari bank Burj Usman plaza Daulat Nagar'
-     WHERE key = 'address' AND (value IS NULL OR value = '')`,
+    `UPDATE settings SET value = ''
+     WHERE key = 'address'
+       AND (value IS NULL OR value = '' OR lower(value) LIKE '%jugno%')`,
   ).run();
 }
 
@@ -558,6 +654,157 @@ export const categories = {
     const existing = categories.getById(id);
     if (!existing) return false;
     db.prepare('DELETE FROM categories WHERE id = ?').run(id);
+    return true;
+  },
+};
+
+export const expenseCategories = {
+  list(): ExpenseCategory[] {
+    return db
+      .prepare('SELECT * FROM expense_categories ORDER BY sort_order, name COLLATE NOCASE')
+      .all() as ExpenseCategory[];
+  },
+
+  getById(id: string): ExpenseCategory | undefined {
+    return getExisting<ExpenseCategory>('expense_categories', id);
+  },
+
+  getByName(name: string): ExpenseCategory | undefined {
+    return db
+      .prepare('SELECT * FROM expense_categories WHERE lower(name) = lower(?)')
+      .get(name) as ExpenseCategory | undefined;
+  },
+
+  insert(name: string): ExpenseCategory {
+    const max = db
+      .prepare('SELECT COALESCE(MAX(sort_order), -1) as m FROM expense_categories')
+      .get() as { m: number };
+    const row: ExpenseCategory = {
+      id: randomUUID(),
+      name,
+      sort_order: max.m + 1,
+      created_at: new Date().toISOString(),
+    };
+    db.prepare(
+      `INSERT INTO expense_categories (id, name, sort_order, created_at)
+       VALUES (@id, @name, @sort_order, @created_at)`,
+    ).run(row);
+    return row;
+  },
+
+  update(id: string, name: string): ExpenseCategory | undefined {
+    const existing = expenseCategories.getById(id);
+    if (!existing) return undefined;
+    db.prepare('UPDATE expense_categories SET name = ? WHERE id = ?').run(name, id);
+    return expenseCategories.getById(id);
+  },
+
+  remove(id: string): boolean {
+    const existing = expenseCategories.getById(id);
+    if (!existing) return false;
+    const used = db
+      .prepare('SELECT COUNT(*) AS c FROM expenses WHERE category_id = ? AND deleted = 0')
+      .get(id) as { c: number };
+    if (used.c > 0) {
+      throw new Error('Category is in use by expenses');
+    }
+    db.prepare('DELETE FROM expense_categories WHERE id = ?').run(id);
+    return true;
+  },
+};
+
+export const expenses = {
+  list(opts?: { from?: string; to?: string }): ExpenseView[] {
+    const from = opts?.from;
+    const to = opts?.to;
+    let sql = `
+      SELECT e.*, c.name AS category_name
+      FROM expenses e
+      JOIN expense_categories c ON c.id = e.category_id
+      WHERE e.deleted = 0`;
+    const params: string[] = [];
+    if (from) {
+      sql += ` AND substr(e.spent_at, 1, 10) >= ?`;
+      params.push(from.slice(0, 10));
+    }
+    if (to) {
+      sql += ` AND substr(e.spent_at, 1, 10) <= ?`;
+      params.push(to.slice(0, 10));
+    }
+    sql += ` ORDER BY e.spent_at DESC, e.created_at DESC`;
+    return db.prepare(sql).all(...params) as ExpenseView[];
+  },
+
+  getById(id: string): ExpenseView | undefined {
+    return db
+      .prepare(
+        `SELECT e.*, c.name AS category_name
+         FROM expenses e
+         JOIN expense_categories c ON c.id = e.category_id
+         WHERE e.id = ?`,
+      )
+      .get(id) as ExpenseView | undefined;
+  },
+
+  upsert(input: {
+    id?: string;
+    title: string;
+    description?: string | null;
+    category_id: string;
+    amount_cents: number;
+    image_url?: string | null;
+    spent_at: string;
+    created_by_user_id?: string | null;
+  }): ExpenseView {
+    const now = new Date().toISOString();
+    const id = input.id ?? randomUUID();
+    const existing = getExisting<Expense>('expenses', id);
+    const row: Expense = {
+      id,
+      title: input.title,
+      description: input.description ?? null,
+      category_id: input.category_id,
+      amount_cents: input.amount_cents,
+      image_url: input.image_url ?? null,
+      spent_at: input.spent_at,
+      created_by_user_id: existing?.created_by_user_id ?? input.created_by_user_id ?? null,
+      created_at: existing?.created_at ?? now,
+      updated_at: now,
+      deleted: 0,
+    };
+    if (existing) {
+      db.prepare(`
+        UPDATE expenses SET
+          title = @title,
+          description = @description,
+          category_id = @category_id,
+          amount_cents = @amount_cents,
+          image_url = @image_url,
+          spent_at = @spent_at,
+          updated_at = @updated_at,
+          deleted = 0
+        WHERE id = @id
+      `).run(row);
+    } else {
+      db.prepare(`
+        INSERT INTO expenses (
+          id, title, description, category_id, amount_cents, image_url, spent_at,
+          created_by_user_id, created_at, updated_at, deleted
+        ) VALUES (
+          @id, @title, @description, @category_id, @amount_cents, @image_url, @spent_at,
+          @created_by_user_id, @created_at, @updated_at, @deleted
+        )
+      `).run(row);
+    }
+    return expenses.getById(id)!;
+  },
+
+  softDelete(id: string): boolean {
+    const existing = getExisting<Expense>('expenses', id);
+    if (!existing || existing.deleted === 1) return false;
+    db.prepare(
+      `UPDATE expenses SET deleted = 1, updated_at = ? WHERE id = ?`,
+    ).run(new Date().toISOString(), id);
     return true;
   },
 };
@@ -780,11 +1027,23 @@ export const products = {
 
   applyStockDelta(productId: string, delta: number): Product | undefined {
     const now = new Date().toISOString();
+    // Never allow finished-good stock below zero (oversell clamps at 0).
     db.prepare(`
       UPDATE products
-      SET stock_qty = stock_qty + @delta, updated_at = @now
+      SET stock_qty = MAX(0, stock_qty + @delta), updated_at = @now
       WHERE id = @id
     `).run({ id: productId, delta, now });
+    return products.getById(productId);
+  },
+
+  setStockQty(productId: string, stockQty: number): Product | undefined {
+    if (!Number.isFinite(stockQty) || stockQty < 0) return undefined;
+    const now = new Date().toISOString();
+    db.prepare(`
+      UPDATE products
+      SET stock_qty = @stock_qty, updated_at = @now
+      WHERE id = @id AND deleted = 0
+    `).run({ id: productId, stock_qty: Math.floor(stockQty), now });
     return products.getById(productId);
   },
 };
@@ -993,11 +1252,9 @@ export const settings = {
   get(): HostSettings {
     const map = settingsMap();
     return {
-      restaurant_name: map.restaurant_name ?? 'Jugnoo Sajji',
-      contact_phone: map.contact_phone ?? '03296363486',
-      address:
-        map.address ??
-        'Jugnoo Sajji Near askari bank Burj Usman plaza Daulat Nagar',
+      restaurant_name: map.restaurant_name ?? 'TillSync',
+      contact_phone: map.contact_phone ?? '',
+      address: map.address ?? '',
       customer_printer: map.customer_printer ?? '',
       kitchen_printer: map.kitchen_printer ?? '',
       tax_bps: Number(map.tax_bps ?? 0),
@@ -1357,6 +1614,214 @@ export const salarySlips = {
       employee_phone: employee.phone,
       employee_job_title: employee.job_title,
     };
+  },
+};
+
+function parseVariants(raw: string | null | undefined): Array<{ id: string; name: string; price_cents: number }> {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((v): v is { id: string; name: string; price_cents: number } =>
+        !!v && typeof v === 'object' && typeof (v as { id?: unknown }).id === 'string',
+      )
+      .map((v) => ({
+        id: String(v.id),
+        name: String((v as { name?: unknown }).name ?? ''),
+        price_cents: Number((v as { price_cents?: unknown }).price_cents ?? 0),
+      }));
+  } catch {
+    return [];
+  }
+}
+
+export const ingredients = {
+  list(includeInactive = false): Ingredient[] {
+    if (includeInactive) {
+      return db.prepare('SELECT * FROM ingredients ORDER BY name COLLATE NOCASE').all() as Ingredient[];
+    }
+    return db
+      .prepare('SELECT * FROM ingredients WHERE active = 1 ORDER BY name COLLATE NOCASE')
+      .all() as Ingredient[];
+  },
+
+  getById(id: string): Ingredient | undefined {
+    return getExisting<Ingredient>('ingredients', id);
+  },
+
+  getByName(name: string): Ingredient | undefined {
+    return db
+      .prepare('SELECT * FROM ingredients WHERE lower(name) = lower(?)')
+      .get(name.trim()) as Ingredient | undefined;
+  },
+
+  upsert(input: {
+    id?: string;
+    name: string;
+    unit: IngredientUnit;
+    stock_qty?: number;
+    low_stock_qty?: number;
+    active?: number;
+  }): Ingredient {
+    const now = new Date().toISOString();
+    const id = input.id?.trim() || randomUUID();
+    const existing = ingredients.getById(id);
+    const row = {
+      id,
+      name: input.name.trim(),
+      unit: input.unit,
+      stock_qty: input.stock_qty ?? existing?.stock_qty ?? 0,
+      low_stock_qty: input.low_stock_qty ?? existing?.low_stock_qty ?? 0,
+      active: input.active === 0 ? 0 : 1,
+      updated_at: now,
+    };
+    if (existing) {
+      db.prepare(`
+        UPDATE ingredients
+        SET name = @name, unit = @unit, stock_qty = @stock_qty, low_stock_qty = @low_stock_qty,
+            active = @active, updated_at = @updated_at
+        WHERE id = @id
+      `).run(row);
+    } else {
+      db.prepare(`
+        INSERT INTO ingredients (id, name, unit, stock_qty, low_stock_qty, active, updated_at)
+        VALUES (@id, @name, @unit, @stock_qty, @low_stock_qty, @active, @updated_at)
+      `).run(row);
+    }
+    return ingredients.getById(id)!;
+  },
+
+  applyDelta(id: string, delta: number): Ingredient | undefined {
+    const now = new Date().toISOString();
+    // Never allow ingredient stock below zero (oversell clamps at 0).
+    db.prepare(`
+      UPDATE ingredients SET stock_qty = MAX(0, stock_qty + @delta), updated_at = @now WHERE id = @id
+    `).run({ id, delta, now });
+    return ingredients.getById(id);
+  },
+
+  setQty(id: string, stockQty: number): Ingredient | undefined {
+    const now = new Date().toISOString();
+    db.prepare(`
+      UPDATE ingredients SET stock_qty = @stock_qty, updated_at = @now WHERE id = @id
+    `).run({ id, stock_qty: stockQty, now });
+    return ingredients.getById(id);
+  },
+};
+
+export const ingredientMovements = {
+  insertIdempotent(movement: IngredientMovement): { row: IngredientMovement; inserted: boolean } {
+    const existing = getExisting<IngredientMovement>('ingredient_movements', movement.id);
+    if (existing) return { row: existing, inserted: false };
+    db.prepare(`
+      INSERT INTO ingredient_movements (id, ingredient_id, delta, reason, order_id, note, created_at)
+      VALUES (@id, @ingredient_id, @delta, @reason, @order_id, @note, @created_at)
+    `).run({
+      ...movement,
+      order_id: movement.order_id ?? null,
+      note: movement.note ?? null,
+    });
+    return { row: getExisting<IngredientMovement>('ingredient_movements', movement.id)!, inserted: true };
+  },
+
+  listRecent(limit = 50): IngredientMovement[] {
+    return db
+      .prepare('SELECT * FROM ingredient_movements ORDER BY created_at DESC LIMIT ?')
+      .all(limit) as IngredientMovement[];
+  },
+};
+
+function hydrateRecipe(recipe: Recipe): RecipeView {
+  const lines = db
+    .prepare(
+      `SELECT rl.*, i.name AS ingredient_name, i.unit AS ingredient_unit
+       FROM recipe_lines rl
+       LEFT JOIN ingredients i ON i.id = rl.ingredient_id
+       WHERE rl.recipe_id = ?
+       ORDER BY i.name COLLATE NOCASE`,
+    )
+    .all(recipe.id) as RecipeLineView[];
+  return { ...recipe, lines };
+}
+
+export const recipes = {
+  listByProduct(productId: string): RecipeView[] {
+    const rows = db
+      .prepare('SELECT * FROM recipes WHERE product_id = ? ORDER BY variant_id IS NOT NULL, variant_id')
+      .all(productId) as Recipe[];
+    return rows.map(hydrateRecipe);
+  },
+
+  listAll(): RecipeView[] {
+    const rows = db.prepare('SELECT * FROM recipes ORDER BY product_id, variant_id').all() as Recipe[];
+    return rows.map(hydrateRecipe);
+  },
+
+  getById(id: string): RecipeView | undefined {
+    const row = getExisting<Recipe>('recipes', id);
+    return row ? hydrateRecipe(row) : undefined;
+  },
+
+  /**
+   * Resolve recipe for a sold line: prefer variant match by name→id, else product fallback (null variant).
+   */
+  resolveForSale(productId: string, variantName?: string | null): RecipeView | undefined {
+    const all = recipes.listByProduct(productId);
+    if (all.length === 0) return undefined;
+    const product = products.getById(productId);
+    const variants = parseVariants(product?.variants);
+    if (variantName && variantName.trim()) {
+      const match = variants.find((v) => v.name === variantName.trim());
+      if (match) {
+        const byVariant = all.find((r) => r.variant_id === match.id);
+        if (byVariant && byVariant.lines.length > 0) return byVariant;
+      }
+    }
+    const fallback = all.find((r) => r.variant_id == null || r.variant_id === '');
+    if (fallback && fallback.lines.length > 0) return fallback;
+    return undefined;
+  },
+
+  /** Replace all recipes for a product with the given set. */
+  replaceForProduct(
+    productId: string,
+    defs: Array<{
+      variant_id?: string | null;
+      lines: Array<{ ingredient_id: string; qty: number }>;
+    }>,
+  ): RecipeView[] {
+    db.prepare('DELETE FROM recipe_lines WHERE recipe_id IN (SELECT id FROM recipes WHERE product_id = ?)').run(
+      productId,
+    );
+    db.prepare('DELETE FROM recipes WHERE product_id = ?').run(productId);
+    const now = new Date().toISOString();
+    for (const def of defs) {
+      const lines = def.lines.filter((l) => l.qty > 0 && l.ingredient_id);
+      if (lines.length === 0) continue;
+      const recipeId = randomUUID();
+      db.prepare(`
+        INSERT INTO recipes (id, product_id, variant_id, updated_at)
+        VALUES (@id, @product_id, @variant_id, @updated_at)
+      `).run({
+        id: recipeId,
+        product_id: productId,
+        variant_id: def.variant_id?.trim() || null,
+        updated_at: now,
+      });
+      for (const line of lines) {
+        db.prepare(`
+          INSERT INTO recipe_lines (id, recipe_id, ingredient_id, qty)
+          VALUES (@id, @recipe_id, @ingredient_id, @qty)
+        `).run({
+          id: randomUUID(),
+          recipe_id: recipeId,
+          ingredient_id: line.ingredient_id,
+          qty: line.qty,
+        });
+      }
+    }
+    return recipes.listByProduct(productId);
   },
 };
 

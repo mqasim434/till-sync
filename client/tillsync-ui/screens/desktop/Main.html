@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440">
+<title>TillSync lock screen login</title>
+<link rel="stylesheet" href="../../fonts/fonts.css">
+<style>
+body{margin:0;background:#0B1F22}
+a{color:#F2A541}a:hover{color:#FFD08A}
+.key{width:72px;height:56px;border-radius:14px;border:1px solid rgba(255,255,255,0.18);background:rgba(255,255,255,0.08);color:#fff;font:500 22px 'Space Grotesk',sans-serif;cursor:pointer}
+.key:hover{background:rgba(255,255,255,0.16)}
+</style>
+</head>
+<body>
+<div style="position: relative; width: 100%; height: 900px; overflow: hidden; font-family: Inter, sans-serif; color: #fff; background: #0F2A2E">
+<svg aria-hidden="true" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" style="position: absolute; inset: 0; width: 100%; height: 100%">
+<rect width="1440" height="900" fill="#0F2A2E"></rect>
+<circle cx="1120" cy="210" r="78" fill="#F2D7A6" opacity="0.85"></circle>
+<path d="M0 560 L220 470 L420 540 L640 430 L860 520 L1080 440 L1300 510 L1440 470 L1440 900 L0 900 Z" fill="#163F42"></path>
+<path d="M0 650 L260 580 L520 660 L760 590 L1020 670 L1260 600 L1440 640 L1440 900 L0 900 Z" fill="#11342F"></path>
+<path d="M0 760 L300 700 L620 770 L940 710 L1240 780 L1440 740 L1440 900 L0 900 Z" fill="#0A221F"></path>
+</svg>
+<div style="position: relative; display: flex; justify-content: space-between; align-items: center; padding: 20px 32px">
+<div style="display: flex; align-items: center; gap: 10px; font: 600 16px 'Space Grotesk', sans-serif; letter-spacing: 0.02em">
+<span style="width: 28px; height: 28px; border-radius: 8px; background: #F2A541; color: #2A1A00; display: flex; align-items: center; justify-content: center; font-size: 14px">T</span>
+TillSync
+</div>
+<div style="display: flex; gap: 10px; font-size: 13px">
+<span style="padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.18)">Host online, LAN</span>
+<span style="padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.18)">Printer ready</span>
+</div>
+</div>
+<div style="position: relative; display: flex; flex-direction: column; align-items: center; margin-top: 24px">
+<div style="font: 500 112px/1 'Space Grotesk', sans-serif; letter-spacing: -0.03em">10:42</div>
+<div style="margin-top: 10px; font-size: 18px; color: rgba(255,255,255,0.8)">Sunday, 29 November</div>
+<div style="margin-top: 40px; width: 380px; box-sizing: border-box; padding: 28px; border-radius: 28px; background: rgba(10,30,32,0.55); border: 1px solid rgba(255,255,255,0.16); backdrop-filter: blur(24px); display: flex; flex-direction: column; align-items: center; gap: 18px">
+<div style="display: flex; gap: 14px">
+<button type="button" style="display: flex; flex-direction: column; align-items: center; gap: 6px; background: none; border: 0; color: #fff; font: 500 13px Inter, sans-serif; cursor: pointer">
+<span style="width: 56px; height: 56px; border-radius: 50%; background: #F2A541; color: #2A1A00; display: flex; align-items: center; justify-content: center; font: 600 20px 'Space Grotesk', sans-serif; outline: 3px solid rgba(255,255,255,0.9); outline-offset: 2px">A</span>Admin</button>
+<button type="button" style="display: flex; flex-direction: column; align-items: center; gap: 6px; background: none; border: 0; color: rgba(255,255,255,0.8); font: 500 13px Inter, sans-serif; cursor: pointer">
+<span style="width: 56px; height: 56px; border-radius: 50%; background: #5B8DEF; color: #0B1F44; display: flex; align-items: center; justify-content: center; font: 600 20px 'Space Grotesk', sans-serif">S</span>Sana</button>
+<button type="button" style="display: flex; flex-direction: column; align-items: center; gap: 6px; background: none; border: 0; color: rgba(255,255,255,0.8); font: 500 13px Inter, sans-serif; cursor: pointer">
+<span style="width: 56px; height: 56px; border-radius: 50%; background: #7ED3B2; color: #0B2E22; display: flex; align-items: center; justify-content: center; font: 600 20px 'Space Grotesk', sans-serif">B</span>Bilal</button>
+<button type="button" style="display: flex; flex-direction: column; align-items: center; gap: 6px; background: none; border: 0; color: rgba(255,255,255,0.8); font: 500 13px Inter, sans-serif; cursor: pointer">
+<span style="width: 56px; height: 56px; border-radius: 50%; background: #E58AA8; color: #3D0D1E; display: flex; align-items: center; justify-content: center; font: 600 20px 'Space Grotesk', sans-serif">U</span>Usman</button>
+</div>
+<div style="font-size: 14px; color: rgba(255,255,255,0.8)">Enter PIN for Admin</div>
+<div style="display: flex; gap: 14px" aria-label="2 of 4 digits entered">
+<span style="width: 14px; height: 14px; border-radius: 50%; background: #fff"></span>
+<span style="width: 14px; height: 14px; border-radius: 50%; background: #fff"></span>
+<span style="width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.6); box-sizing: border-box"></span>
+<span style="width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.6); box-sizing: border-box"></span>
+</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px">
+<button type="button" class="key">1</button><button type="button" class="key">2</button><button type="button" class="key">3</button>
+<button type="button" class="key">4</button><button type="button" class="key">5</button><button type="button" class="key">6</button>
+<button type="button" class="key">7</button><button type="button" class="key">8</button><button type="button" class="key">9</button>
+<button type="button" class="key" aria-label="Clear" style="font-size: 14px">Clear</button><button type="button" class="key">0</button>
+<a href="../desktop/Launcher.html" aria-label="Sign in" style="width: 72px; height: 56px; border-radius: 14px; background: #F2A541; color: #2A1A00; display: flex; align-items: center; justify-content: center; text-decoration: none">
+<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>
+</a>
+</div>
+</div>
+</div>
+<div style="position: absolute; left: 0; right: 0; bottom: 22px; text-align: center; font-size: 13px; color: rgba(255,255,255,0.7)">Jugnoo Sajji, Daulat Nagar · Counter PC</div>
+</div>
+</body>
+</html>

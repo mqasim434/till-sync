@@ -28,6 +28,9 @@ dependencies:
   file_picker: ^8.1.4
   qr_flutter: ^4.1.0
   mobile_scanner: ^7.4.2
+  audioplayers: ^6.4.0
+  lucide_icons: ^0.257.0
+  window_manager: ^0.5.2
 
 dev_dependencies:
   flutter_test:
@@ -40,4 +43,22 @@ flutter:
   uses-material-design: true
   assets:
     - assets/logo.png
+    - assets/app_icon.png
     - assets/menu/
+    - assets/sounds/order_chime.wav
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: fonts/Inter_400Regular.ttf
+          weight: 400
+        - asset: fonts/Inter_500Medium.ttf
+          weight: 500
+        - asset: fonts/Inter_600SemiBold.ttf
+          weight: 600
+    - family: SpaceGrotesk
+      fonts:
+        - asset: fonts/SpaceGrotesk_500Medium.ttf
+          weight: 500
+        - asset: fonts/SpaceGrotesk_600SemiBold.ttf
+          weight: 600
+

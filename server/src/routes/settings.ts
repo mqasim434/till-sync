@@ -14,13 +14,14 @@ import {
 } from '../services/receiptAssets';
 import { buildPairingUrl } from '../services/discoveryService';
 import { getLanIPv4 } from '../util/lan';
+import { Limits } from '../validation/limits';
 
-const patchBody = z.object({
-  restaurant_name: z.string().min(1).max(80).optional(),
-  contact_phone: z.string().max(40).optional(),
-  address: z.string().max(240).optional(),
-  customer_printer: z.string().max(200).optional(),
-  kitchen_printer: z.string().max(200).optional(),
+export const settingsPatchBody = z.object({
+  restaurant_name: z.string().min(1).max(Limits.restaurantName).optional(),
+  contact_phone: z.string().max(Limits.contactPhone).optional(),
+  address: z.string().max(Limits.address).optional(),
+  customer_printer: z.string().max(Limits.printerName).optional(),
+  kitchen_printer: z.string().max(Limits.printerName).optional(),
   tax_bps: z.number().int().min(0).max(5000).optional(),
   currency: z.enum(['PKR', 'USD', 'EUR', 'GBP', 'AED', 'SAR', 'INR']).optional(),
   service_charge_mode: z.enum(['manual', 'fixed']).optional(),
@@ -29,7 +30,7 @@ const patchBody = z.object({
 
 const bankQrBody = z.object({
   image_base64: z.string().min(32).max(4_000_000),
-  mime: z.string().max(80).optional(),
+  mime: z.string().max(Limits.userName).optional(),
 });
 
 function settingsPayload() {
@@ -68,7 +69,7 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
 
   app.patch('/api/settings', async (request, reply) => {
     requireAdmin(request);
-    const body = patchBody.parse(request.body);
+    const body = settingsPatchBody.parse(request.body);
     settings.set(body);
     return reply.send(settingsPayload());
   });

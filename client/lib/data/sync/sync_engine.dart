@@ -6,11 +6,13 @@ import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../../domain/models/models.dart';
+import '../../domain/outbox_policy.dart';
 import '../api/api_client.dart';
 import '../local_db/local_db.dart';
 
 typedef StatusListener = void Function(SyncSnapshot snapshot);
 typedef FloorListener = void Function(FloorPlan floor);
+typedef OrderCreatedListener = void Function(Order order);
 typedef RediscoverCallback = Future<HostEndpoint?> Function();
 typedef HostResolvedCallback = Future<void> Function(HostEndpoint endpoint);
 
@@ -20,6 +22,7 @@ class SyncEngine {
     required this.api,
     required this.onStatus,
     this.onFloor,
+    this.onOrderCreated,
     this.onRediscover,
     this.onHostResolved,
   });
@@ -28,6 +31,7 @@ class SyncEngine {
   final ApiClient api;
   final StatusListener onStatus;
   final FloorListener? onFloor;
+  final OrderCreatedListener? onOrderCreated;
   final RediscoverCallback? onRediscover;
   final HostResolvedCallback? onHostResolved;
 
@@ -252,9 +256,33 @@ class SyncEngine {
         }
       case 'stock.updated':
         final id = decoded['product_id'] as String?;
-        final qty = decoded['new_qty'] as int?;
+        final qty = (decoded['new_qty'] as num?)?.toInt();
         if (id != null && qty != null) {
           unawaited(db.updateStockQty(id, qty));
+        }
+      case 'ingredients.updated':
+        final list = decoded['ingredients'] as List<dynamic>? ?? [];
+        unawaited(
+          db.replaceIngredients(
+            list.map((e) => Ingredient.fromJson(e as Map<String, dynamic>)).toList(),
+          ),
+        );
+      case 'ingredient.stock.updated':
+        final ingId = decoded['ingredient_id'] as String?;
+        final ingQty = (decoded['new_qty'] as num?)?.toDouble();
+        if (ingId != null && ingQty != null) {
+          unawaited(db.updateIngredientQty(ingId, ingQty));
+        }
+      case 'recipes.updated':
+        final productId = decoded['product_id'] as String?;
+        final recipesJson = decoded['recipes'] as List<dynamic>? ?? [];
+        if (productId != null) {
+          unawaited(
+            db.replaceRecipesForProduct(
+              productId,
+              recipesJson.map((e) => Recipe.fromJson(e as Map<String, dynamic>)).toList(),
+            ),
+          );
         }
       case 'order.created':
       case 'order.updated':
@@ -262,11 +290,11 @@ class SyncEngine {
         final orderJson = decoded['order'];
         if (orderJson is Map) {
           try {
-            unawaited(
-              db.upsertOrderFromHost(
-                Order.fromJson(Map<String, dynamic>.from(orderJson)),
-              ),
-            );
+            final order = Order.fromJson(Map<String, dynamic>.from(orderJson));
+            unawaited(db.upsertOrderFromHost(order));
+            if (type == 'order.created') {
+              onOrderCreated?.call(order);
+            }
           } catch (e) {
             // ignore: avoid_print
             print('[TillSync] ws order upsert failed: $e');
@@ -284,7 +312,7 @@ class SyncEngine {
     final id = decoded['id'] as String?;
     final status = decoded['status'] as String?;
     if (id == null || id.isEmpty) return;
-    if (status == 'synced' || status == 'already_synced') {
+    if (isSuccessfulSyncAck(status)) {
       await db.markOutboxSynced(id);
       final orderJson = decoded['order'];
       if (orderJson is Map) {
@@ -306,6 +334,14 @@ class SyncEngine {
       try {
         final cats = await api.fetchCategories();
         await db.replaceCategories(cats);
+      } catch (_) {}
+      try {
+        final ings = await api.fetchIngredients(includeInactive: true);
+        await db.replaceIngredients(ings);
+      } catch (_) {}
+      try {
+        final recipes = await api.fetchAllRecipes();
+        await db.replaceRecipes(recipes);
       } catch (_) {}
       try {
         final floor = await api.fetchFloor();
@@ -383,11 +419,11 @@ class SyncEngine {
           _inFlight.remove(row.id);
         } catch (e) {
           _inFlight.remove(row.id);
-          final permanent = e is ApiException
-              ? e.isPermanent
-              : '$e'.toLowerCase().contains('already occupied');
           final nextRetry = row.retryCount + 1;
-          final failNow = permanent || nextRetry >= 10;
+          final failNow = shouldFailOutboxPermanently(
+            nextRetryCount: nextRetry,
+            isPermanentError: isPermanentSyncError(e),
+          );
           await db.markOutboxAttempt(row.id, failedPermanently: failNow);
           if (failNow && row.entityType == 'order') {
             try {

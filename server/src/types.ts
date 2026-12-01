@@ -37,6 +37,47 @@ export interface Category {
   created_at: string;
 }
 
+export interface ExpenseCategory {
+  id: string;
+  name: string;
+  sort_order: number;
+  created_at: string;
+}
+
+export interface Expense {
+  id: string;
+  title: string;
+  description: string | null;
+  category_id: string;
+  amount_cents: number;
+  image_url: string | null;
+  spent_at: string;
+  created_by_user_id: string | null;
+  created_at: string;
+  updated_at: string;
+  deleted: number;
+}
+
+export interface ExpenseView extends Expense {
+  category_name: string;
+}
+
+export interface PnlByCategory {
+  category_id: string;
+  name: string;
+  amount_cents: number;
+}
+
+export interface PnlSummary {
+  from: string;
+  to: string;
+  sales_cents: number;
+  expenses_cents: number;
+  net_cents: number;
+  by_category: PnlByCategory[];
+  expenses: ExpenseView[];
+}
+
 export interface Hall {
   id: string;
   name: string;
@@ -122,6 +163,54 @@ export interface StockMovement {
   delta: number;
   reason: string;
   order_id: string | null;
+  created_at: string;
+}
+
+/** Base units: grams, millilitres, or pieces. */
+export type IngredientUnit = 'g' | 'ml' | 'pcs';
+
+export interface Ingredient {
+  id: string;
+  name: string;
+  unit: IngredientUnit;
+  stock_qty: number;
+  low_stock_qty: number;
+  active: number;
+  updated_at: string;
+}
+
+export interface Recipe {
+  id: string;
+  product_id: string;
+  /** Null = applies when no variant / fallback recipe for the product. */
+  variant_id: string | null;
+  updated_at: string;
+}
+
+export interface RecipeLine {
+  id: string;
+  recipe_id: string;
+  ingredient_id: string;
+  /** Amount of ingredient consumed per 1 sold unit of the product/variant. */
+  qty: number;
+}
+
+export interface RecipeLineView extends RecipeLine {
+  ingredient_name?: string;
+  ingredient_unit?: IngredientUnit;
+}
+
+export interface RecipeView extends Recipe {
+  lines: RecipeLineView[];
+}
+
+export interface IngredientMovement {
+  id: string;
+  ingredient_id: string;
+  delta: number;
+  reason: string;
+  order_id: string | null;
+  note: string | null;
   created_at: string;
 }
 
@@ -251,4 +340,7 @@ export type WsOutgoing =
   | { type: 'categories.updated'; categories: Category[] }
   | { type: 'floor.updated'; floor: FloorPlan }
   | { type: 'stock.updated'; product_id: string; new_qty: number }
+  | { type: 'ingredients.updated'; ingredients: Ingredient[] }
+  | { type: 'ingredient.stock.updated'; ingredient_id: string; new_qty: number }
+  | { type: 'recipes.updated'; product_id: string; recipes: RecipeView[] }
   | { type: 'users.updated'; users: User[] };

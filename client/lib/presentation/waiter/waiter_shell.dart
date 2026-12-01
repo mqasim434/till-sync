@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers.dart';
-import '../../theme/app_theme.dart';
+import '../../ui/theme/app_colors.dart';
+import '../../ui/widgets/connection_chip.dart';
 import '../shared_widgets/app_logo.dart';
-import '../shared_widgets/status_bar.dart';
 import 'waiter_menu_screen.dart';
 import 'waiter_orders_screen.dart';
 
@@ -18,48 +18,107 @@ class WaiterShell extends ConsumerStatefulWidget {
 class _WaiterShellState extends ConsumerState<WaiterShell> {
   int _tab = 0;
 
+  String _initials(String name) {
+    final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    if (parts.isEmpty) return '?';
+    if (parts.length == 1) return parts.first.substring(0, 1).toUpperCase();
+    return (parts[0].substring(0, 1) + parts[1].substring(0, 1)).toUpperCase();
+  }
+
   @override
   Widget build(BuildContext context) {
     final name = ref.watch(sessionProvider).name ?? 'Waiter';
-    final titles = ['Menu', 'Orders'];
+    final titles = ["Menu", "Today's orders"];
+    final wide = MediaQuery.sizeOf(context).width >= 600;
 
     return Scaffold(
-      backgroundColor: TillColors.canvas,
+      backgroundColor: AppColors.background,
       body: SafeArea(
+        bottom: false,
         child: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+            Container(
+              height: wide ? 60 : 56,
+              padding: EdgeInsets.symmetric(horizontal: wide ? 20 : 16),
+              decoration: const BoxDecoration(
+                color: AppColors.surface,
+                border: Border(bottom: BorderSide(color: AppColors.border)),
+              ),
               child: Row(
                 children: [
                   const AppLogo.header(),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 10),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          titles[_tab],
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 20,
-                          ),
-                        ),
-                        Text(
-                          name,
-                          style: const TextStyle(
-                            color: TillColors.muted,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ],
+                    child: Text(
+                      titles[_tab],
+                      style: TextStyle(
+                        fontFamily: 'Inter',
+                        fontWeight: FontWeight.w700,
+                        fontSize: wide ? 16 : 17,
+                        color: AppColors.text,
+                      ),
                     ),
                   ),
-                  const ConnectionStatusBar(),
-                  TextButton(
-                    onPressed: () => ref.read(sessionProvider.notifier).logout(),
-                    child: const Text('Sign out'),
+                  ConnectionChip(
+                    compact: !wide,
+                    onOpenOutbox: () => ref.read(syncControllerProvider).retryFailed(),
                   ),
+                  if (wide) ...[
+                    const SizedBox(width: 12),
+                    Text(
+                      name,
+                      style: const TextStyle(
+                        fontFamily: 'Inter',
+                        fontSize: 14,
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    OutlinedButton(
+                      onPressed: () => ref.read(sessionProvider.notifier).logout(),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 40),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        side: const BorderSide(color: AppColors.borderStrong),
+                        foregroundColor: AppColors.text,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      child: const Text(
+                        'Sign out',
+                        style: TextStyle(fontFamily: 'Inter', fontSize: 13, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ] else ...[
+                    const SizedBox(width: 8),
+                    PopupMenuButton<String>(
+                      tooltip: 'Account: $name',
+                      onSelected: (v) {
+                        if (v == 'logout') ref.read(sessionProvider.notifier).logout();
+                      },
+                      itemBuilder: (_) => [
+                        PopupMenuItem(value: 'name', enabled: false, child: Text(name)),
+                        const PopupMenuItem(value: 'logout', child: Text('Sign out')),
+                      ],
+                      child: Container(
+                        width: 36,
+                        height: 36,
+                        alignment: Alignment.center,
+                        decoration: const BoxDecoration(
+                          color: AppColors.primaryTint,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Text(
+                          _initials(name),
+                          style: const TextStyle(
+                            fontFamily: 'Inter',
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.primaryHover,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -76,17 +135,21 @@ class _WaiterShellState extends ConsumerState<WaiterShell> {
         ),
       ),
       bottomNavigationBar: NavigationBar(
+        height: wide ? 72 : 64,
+        backgroundColor: AppColors.surface,
+        indicatorColor: AppColors.primaryTint,
         selectedIndex: _tab,
         onDestinationSelected: (i) => setState(() => _tab = i),
-        destinations: const [
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+        destinations: [
           NavigationDestination(
-            icon: Icon(Icons.restaurant_menu_outlined),
-            selectedIcon: Icon(Icons.restaurant_menu),
+            icon: Icon(Icons.restaurant_menu_outlined, color: _tab == 0 ? AppColors.primary : AppColors.textMuted),
+            selectedIcon: const Icon(Icons.restaurant_menu, color: AppColors.primary),
             label: 'Menu',
           ),
           NavigationDestination(
-            icon: Icon(Icons.receipt_long_outlined),
-            selectedIcon: Icon(Icons.receipt_long),
+            icon: Icon(Icons.receipt_long_outlined, color: _tab == 1 ? AppColors.primary : AppColors.textMuted),
+            selectedIcon: const Icon(Icons.receipt_long, color: AppColors.primary),
             label: 'Orders',
           ),
         ],

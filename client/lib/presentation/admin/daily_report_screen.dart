@@ -6,7 +6,10 @@ import 'package:intl/intl.dart';
 import '../../data/api/api_client.dart';
 import '../../domain/models/models.dart';
 import '../../providers.dart';
-import '../../theme/app_theme.dart';
+import '../../ui/theme/app_colors.dart';
+import '../../ui/widgets/money_text.dart';
+
+enum _ProductSort { mostSold, nameZA, revenue }
 
 class DailyReportScreen extends ConsumerStatefulWidget {
   const DailyReportScreen({super.key});
@@ -20,9 +23,10 @@ class _DailyReportScreenState extends ConsumerState<DailyReportScreen> {
   DailyReport? _report;
   bool _loading = true;
   String? _error;
+  _ProductSort _sort = _ProductSort.mostSold;
 
   static final _ymd = DateFormat('yyyy-MM-dd');
-  static final _pretty = DateFormat('EEEE, d MMMM yyyy');
+  static final _pretty = DateFormat('EEE d MMM yyyy');
 
   @override
   void initState() {
@@ -98,619 +102,457 @@ class _DailyReportScreenState extends ConsumerState<DailyReportScreen> {
     _load();
   }
 
+  List<DailyReportProduct> _sortedProducts(DailyReport report) {
+    final products = [...report.products];
+    switch (_sort) {
+      case _ProductSort.mostSold:
+        products.sort((a, b) => b.qtySold.compareTo(a.qtySold));
+      case _ProductSort.nameZA:
+        products.sort((a, b) => b.displayName.toLowerCase().compareTo(a.displayName.toLowerCase()));
+      case _ProductSort.revenue:
+        products.sort((a, b) => b.revenueCents.compareTo(a.revenueCents));
+    }
+    return products;
+  }
+
   @override
   Widget build(BuildContext context) {
     final currency = ref.watch(currencyProvider);
     final report = _report;
-    final isToday = _day == _today;
 
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color(0xFFF7F9FB),
-            Color(0xFFEEF3FA),
-            Color(0xFFF7F9FB),
-          ],
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(28, 24, 28, 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        isToday ? 'Daily Report' : 'Daily Report',
-                        style: const TextStyle(
-                          fontSize: 34,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.8,
-                          color: TillColors.ink,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        _pretty.format(_day),
-                        style: const TextStyle(
-                          color: TillColors.muted,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                _DayNav(
-                  canNext: _day.isBefore(_today),
-                  onPrev: () => _shiftDay(-1),
-                  onNext: () => _shiftDay(1),
-                  onPick: _pickDay,
-                  onToday: isToday
-                      ? null
-                      : () {
-                          setState(() => _day = _today);
-                          _load();
-                        },
-                  onRefresh: _load,
-                ),
-              ],
-            ),
-            const SizedBox(height: 22),
-            if (_loading)
-              const Expanded(child: Center(child: CircularProgressIndicator()))
-            else if (_error != null)
-              Expanded(
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 420),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.cloud_off_outlined, size: 42, color: TillColors.muted),
-                        const SizedBox(height: 12),
-                        Text(
-                          _error!,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(color: TillColors.danger, height: 1.4),
-                        ),
-                        const SizedBox(height: 16),
-                        FilledButton(onPressed: _load, child: const Text('Retry')),
-                      ],
-                    ),
-                  ),
-                ),
-              )
-            else if (report != null)
-              Expanded(
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _HeroSaleCard(
-                        totalCents: report.totalSaleCents,
-                        orderCount: report.orderCount,
-                        itemQty: report.totalQty,
-                        currency: currency,
-                      ),
-                      const SizedBox(height: 16),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _MetricTile(
-                              label: 'Service charges',
-                              value: Money.format(report.serviceChargeCents, currency),
-                              icon: Icons.room_service_outlined,
-                              accent: const Color(0xFF0F766E),
-                              soft: const Color(0xFFCCFBF1),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: _MetricTile(
-                              label: 'Delivery charges',
-                              value: Money.format(report.deliveryChargeCents, currency),
-                              icon: Icons.delivery_dining_outlined,
-                              accent: const Color(0xFFB45309),
-                              soft: const Color(0xFFFEF3C7),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: _MetricTile(
-                              label: 'Items subtotal',
-                              value: Money.format(report.itemsSubtotalCents, currency),
-                              icon: Icons.shopping_bag_outlined,
-                              accent: TillColors.primary,
-                              soft: const Color(0xFFDBEAFE),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 20),
-                      _ProductsPanel(report: report, currency: currency),
-                      const SizedBox(height: 8),
-                    ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+          child: Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Daily report',
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 24,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.text,
                   ),
                 ),
               ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _DayNav extends StatelessWidget {
-  const _DayNav({
-    required this.canNext,
-    required this.onPrev,
-    required this.onNext,
-    required this.onPick,
-    required this.onRefresh,
-    this.onToday,
-  });
-
-  final bool canNext;
-  final VoidCallback onPrev;
-  final VoidCallback onNext;
-  final VoidCallback onPick;
-  final VoidCallback onRefresh;
-  final VoidCallback? onToday;
-
-  @override
-  Widget build(BuildContext context) {
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      alignment: WrapAlignment.end,
-      children: [
-        if (onToday != null)
-          OutlinedButton(
-            onPressed: onToday,
-            child: const Text('Today'),
+              IconButton(
+                onPressed: () => _shiftDay(-1),
+                tooltip: 'Previous day',
+                style: IconButton.styleFrom(
+                  minimumSize: const Size(40, 40),
+                  side: const BorderSide(color: AppColors.borderStrong),
+                  backgroundColor: AppColors.surface,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                icon: const Icon(Icons.chevron_left, color: AppColors.text),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton(
+                onPressed: _pickDay,
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 40),
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  side: const BorderSide(color: AppColors.borderStrong),
+                  foregroundColor: AppColors.text,
+                  backgroundColor: AppColors.surface,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                child: Text(
+                  _pretty.format(_day),
+                  style: const TextStyle(fontFamily: 'Inter', fontSize: 14, fontWeight: FontWeight.w600),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton(
+                onPressed: _day.isBefore(_today) ? () => _shiftDay(1) : null,
+                tooltip: 'Next day',
+                style: IconButton.styleFrom(
+                  minimumSize: const Size(40, 40),
+                  side: const BorderSide(color: AppColors.borderStrong),
+                  backgroundColor: AppColors.surface,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                icon: const Icon(Icons.chevron_right, color: AppColors.text),
+              ),
+              const SizedBox(width: 12),
+              OutlinedButton(
+                onPressed: _loading ? null : _load,
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 40),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  side: const BorderSide(color: AppColors.borderStrong),
+                  foregroundColor: AppColors.text,
+                  backgroundColor: AppColors.surface,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                child: const Text(
+                  'Refresh',
+                  style: TextStyle(fontFamily: 'Inter', fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
           ),
-        IconButton.filledTonal(
-          onPressed: onPrev,
-          tooltip: 'Previous day',
-          icon: const Icon(Icons.chevron_left),
         ),
-        FilledButton.tonalIcon(
-          onPressed: onPick,
-          icon: const Icon(Icons.calendar_month_outlined, size: 18),
-          label: const Text('Pick date'),
-        ),
-        IconButton.filledTonal(
-          onPressed: canNext ? onNext : null,
-          tooltip: 'Next day',
-          icon: const Icon(Icons.chevron_right),
-        ),
-        IconButton.filledTonal(
-          onPressed: onRefresh,
-          tooltip: 'Refresh',
-          icon: const Icon(Icons.refresh),
+        const SizedBox(height: 16),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : _error != null
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _error!,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(fontFamily: 'Inter', color: AppColors.danger),
+                            ),
+                            const SizedBox(height: 12),
+                            FilledButton(onPressed: _load, child: const Text('Retry')),
+                          ],
+                        ),
+                      )
+                    : report == null
+                        ? const SizedBox.shrink()
+                        : LayoutBuilder(
+                            builder: (context, constraints) {
+                              final products = _sortedProducts(report);
+                              final maxQty = products.isEmpty
+                                  ? 1
+                                  : products.map((p) => p.qtySold).reduce((a, b) => a > b ? a : b);
+                              final summary = _SummaryCard(report: report, currency: currency);
+                              final productsPanel = _ProductsSoldPanel(
+                                products: products,
+                                totalQty: report.totalQty,
+                                maxQty: maxQty,
+                                currency: currency,
+                                sort: _sort,
+                                onSortChanged: (s) => setState(() => _sort = s),
+                              );
+                              if (constraints.maxWidth < 800) {
+                                return ListView(
+                                  children: [
+                                    summary,
+                                    const SizedBox(height: 16),
+                                    SizedBox(height: 480, child: productsPanel),
+                                  ],
+                                );
+                              }
+                              return Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  SizedBox(width: 340, child: summary),
+                                  const SizedBox(width: 16),
+                                  Expanded(child: productsPanel),
+                                ],
+                              );
+                            },
+                          ),
+          ),
         ),
       ],
     );
   }
 }
 
-class _HeroSaleCard extends StatelessWidget {
-  const _HeroSaleCard({
-    required this.totalCents,
-    required this.orderCount,
-    required this.itemQty,
-    required this.currency,
-  });
-
-  final int totalCents;
-  final int orderCount;
-  final int itemQty;
-  final String currency;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(28, 26, 28, 26),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color(0xFF0B1F44),
-            Color(0xFF123A7A),
-            Color(0xFF1D4ED8),
-          ],
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF1D4ED8).withValues(alpha: 0.28),
-            blurRadius: 28,
-            offset: const Offset(0, 14),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'TOTAL SALE',
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.72),
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.4,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  Money.format(totalCents, currency),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 48,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -1.2,
-                    height: 1.05,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  'Paid orders only · end-of-day snapshot',
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.65),
-                    fontSize: 13,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 16),
-          _HeroStat(label: 'Orders', value: '$orderCount'),
-          const SizedBox(width: 10),
-          _HeroStat(label: 'Items sold', value: '$itemQty'),
-        ],
-      ),
-    );
-  }
-}
-
-class _HeroStat extends StatelessWidget {
-  const _HeroStat({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 118,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.7),
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            value,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 28,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.6,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _MetricTile extends StatelessWidget {
-  const _MetricTile({
-    required this.label,
-    required this.value,
-    required this.icon,
-    required this.accent,
-    required this.soft,
-  });
-
-  final String label;
-  final String value;
-  final IconData icon;
-  final Color accent;
-  final Color soft;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
-      decoration: BoxDecoration(
-        color: TillColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE5EAF1)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: soft,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, color: accent, size: 22),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: const TextStyle(
-                    color: TillColors.muted,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  value,
-                  style: TextStyle(
-                    color: accent,
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.4,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ProductsPanel extends StatelessWidget {
-  const _ProductsPanel({required this.report, required this.currency});
+class _SummaryCard extends StatelessWidget {
+  const _SummaryCard({required this.report, required this.currency});
 
   final DailyReport report;
   final String currency;
 
   @override
   Widget build(BuildContext context) {
-    // Always Z→A by display label so order is correct even if the host returns qty order.
-    final products = [...report.products]
-      ..sort((a, b) => b.displayName.toLowerCase().compareTo(a.displayName.toLowerCase()));
-    final maxQty = products.isEmpty
-        ? 1
-        : products.map((p) => p.qtySold).reduce((a, b) => a > b ? a : b);
-
     return Container(
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: TillColors.surface,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFE5EAF1)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 14,
-            offset: const Offset(0, 6),
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Total sale',
+            style: TextStyle(fontFamily: 'Inter', fontSize: 13, color: AppColors.textSubtle),
+          ),
+          const SizedBox(height: 4),
+          MoneyText(
+            report.totalSaleCents,
+            currency: currency,
+            fontSize: 34,
+            fontWeight: FontWeight.w700,
+          ),
+          const SizedBox(height: 16),
+          _row('Items subtotal', Money.format(report.itemsSubtotalCents, currency)),
+          _row('Service charges', Money.format(report.serviceChargeCents, currency)),
+          _row('Delivery charges', Money.format(report.deliveryChargeCents, currency)),
+          _row('Paid orders', '${report.orderCount}', last: false),
+          Container(
+            margin: const EdgeInsets.only(top: 12),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: AppColors.background,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Text(
+              'Only paid orders count. Unpaid bills from this day still sit in the Order booth.',
+              style: TextStyle(fontFamily: 'Inter', fontSize: 12, color: AppColors.textSubtle),
+            ),
           ),
         ],
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    );
+  }
+
+  Widget _row(String label, String value, {bool last = false}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 9),
+      decoration: BoxDecoration(
+        border: last ? null : const Border(bottom: BorderSide(color: AppColors.border)),
+      ),
+      child: Row(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(22, 18, 22, 12),
-            child: Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    'Products sold',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.3,
-                    ),
-                  ),
-                ),
-                Text(
-                  '${products.length} lines',
-                  style: const TextStyle(
-                    color: TillColors.muted,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(fontFamily: 'Inter', fontSize: 14, color: AppColors.textMuted),
             ),
           ),
-          const Divider(height: 1, color: Color(0xFFE8EDF3)),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(22, 12, 22, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  flex: 5,
-                  child: Text(
-                    'PRODUCT',
-                    style: TextStyle(
-                      color: TillColors.muted.withValues(alpha: 0.9),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1.1,
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: 88,
-                  child: Text(
-                    'QTY',
-                    textAlign: TextAlign.right,
-                    style: TextStyle(
-                      color: TillColors.muted.withValues(alpha: 0.9),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1.1,
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: 120,
-                  child: Text(
-                    'AMOUNT',
-                    textAlign: TextAlign.right,
-                    style: TextStyle(
-                      color: TillColors.muted.withValues(alpha: 0.9),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1.1,
-                    ),
-                  ),
-                ),
-              ],
+          Text(
+            value,
+            style: const TextStyle(
+              fontFamily: 'Inter',
+              fontSize: 14,
+              color: AppColors.textMuted,
+              fontFeatures: [FontFeature.tabularFigures()],
             ),
           ),
-          if (products.isEmpty)
-            const Padding(
-              padding: EdgeInsets.fromLTRB(22, 28, 22, 32),
-              child: Text(
-                'No paid sales for this day yet.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: TillColors.muted, fontSize: 15),
-              ),
-            )
-          else
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (var index = 0; index < products.length; index++) ...[
-                    if (index > 0) const SizedBox(height: 6),
-                    _ProductRow(
-                      product: products[index],
-                      index: index,
-                      maxQty: maxQty,
-                      currency: currency,
-                    ),
-                  ],
-                ],
-              ),
-            ),
         ],
       ),
     );
   }
 }
 
-class _ProductRow extends StatelessWidget {
-  const _ProductRow({
-    required this.product,
-    required this.index,
+class _ProductsSoldPanel extends StatelessWidget {
+  const _ProductsSoldPanel({
+    required this.products,
+    required this.totalQty,
     required this.maxQty,
     required this.currency,
+    required this.sort,
+    required this.onSortChanged,
   });
 
-  final DailyReportProduct product;
-  final int index;
+  final List<DailyReportProduct> products;
+  final int totalQty;
   final int maxQty;
   final String currency;
+  final _ProductSort sort;
+  final ValueChanged<_ProductSort> onSortChanged;
 
   @override
   Widget build(BuildContext context) {
-    final bar = maxQty <= 0 ? 0.0 : product.qtySold / maxQty;
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
       decoration: BoxDecoration(
-        color: index.isEven ? const Color(0xFFF8FAFC) : Colors.white,
-        borderRadius: BorderRadius.circular(12),
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
       ),
-      child: Row(
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(
-            flex: 5,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+            child: Row(
               children: [
-                Text(
-                  product.displayName,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 15,
+                Expanded(
+                  child: Text(
+                    'Products sold · $totalQty items',
+                    style: const TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
-                const SizedBox(height: 8),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(99),
-                  child: LinearProgressIndicator(
-                    value: bar.clamp(0.04, 1.0),
-                    minHeight: 5,
-                    backgroundColor: const Color(0xFFE8EEF7),
-                    color: TillColors.primaryBright,
+                const Text(
+                  'Sort',
+                  style: TextStyle(fontFamily: 'Inter', fontSize: 13, color: AppColors.textMuted),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  height: 34,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: AppColors.borderStrong),
+                  ),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<_ProductSort>(
+                      value: sort,
+                      style: const TextStyle(fontFamily: 'Inter', fontSize: 13, color: AppColors.text),
+                      items: const [
+                        DropdownMenuItem(value: _ProductSort.mostSold, child: Text('Most sold')),
+                        DropdownMenuItem(value: _ProductSort.nameZA, child: Text('Name Z to A')),
+                        DropdownMenuItem(value: _ProductSort.revenue, child: Text('Revenue')),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) onSortChanged(v);
+                      },
+                    ),
                   ),
                 ),
               ],
             ),
           ),
-          SizedBox(
-            width: 88,
-            child: Text(
-              '${product.qtySold}',
-              textAlign: TextAlign.right,
-              style: const TextStyle(
-                fontWeight: FontWeight.w800,
-                fontSize: 18,
-                color: TillColors.ink,
-              ),
+          const Divider(height: 1, color: AppColors.border),
+          Container(
+            color: AppColors.background,
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+            child: const Row(
+              children: [
+                Expanded(
+                  flex: 14,
+                  child: Text(
+                    'Product',
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textSubtle,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  flex: 20,
+                  child: Text(
+                    'Share',
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textSubtle,
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  width: 48,
+                  child: Text(
+                    'Qty',
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textSubtle,
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  width: 96,
+                  child: Text(
+                    'Amount',
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textSubtle,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-          SizedBox(
-            width: 120,
-            child: Text(
-              Money.format(product.revenueCents, currency),
-              textAlign: TextAlign.right,
-              style: const TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 14,
-                color: TillColors.muted,
-              ),
-            ),
+          Expanded(
+            child: products.isEmpty
+                ? const Center(
+                    child: Text(
+                      'No paid sales for this day yet.',
+                      style: TextStyle(fontFamily: 'Inter', color: AppColors.textSubtle),
+                    ),
+                  )
+                : ListView.builder(
+                    itemCount: products.length,
+                    itemBuilder: (context, i) {
+                      final p = products[i];
+                      final share = maxQty <= 0 ? 0.0 : p.qtySold / maxQty;
+                      final last = i == products.length - 1;
+                      return Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                        decoration: BoxDecoration(
+                          border: last ? null : const Border(bottom: BorderSide(color: AppColors.border)),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              flex: 14,
+                              child: Text(
+                                p.displayName.replaceAll(' (', ' · ').replaceAll(')', ''),
+                                style: const TextStyle(fontFamily: 'Inter', fontSize: 14),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            Expanded(
+                              flex: 20,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 8),
+                                child: LayoutBuilder(
+                                  builder: (context, c) {
+                                    return Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: Container(
+                                        height: 8,
+                                        width: c.maxWidth * share.clamp(0.04, 1.0),
+                                        decoration: BoxDecoration(
+                                          color: AppColors.primary,
+                                          borderRadius: BorderRadius.circular(4),
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                            ),
+                            SizedBox(
+                              width: 48,
+                              child: Text(
+                                '${p.qtySold}',
+                                textAlign: TextAlign.right,
+                                style: const TextStyle(
+                                  fontFamily: 'Inter',
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                            ),
+                            SizedBox(
+                              width: 96,
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: MoneyText(
+                                  p.revenueCents,
+                                  currency: currency,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w400,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
           ),
         ],
       ),

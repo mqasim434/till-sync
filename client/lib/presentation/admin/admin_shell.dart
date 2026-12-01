@@ -1,23 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../domain/models/models.dart';
 import '../../providers.dart';
-import '../../theme/app_theme.dart';
-import '../shared_widgets/admin_sidebar.dart';
-import '../shared_widgets/app_logo.dart';
-import '../shared_widgets/menu_order_builder.dart';
-import '../shared_widgets/top_bar.dart';
-import 'analytics_screen.dart';
-import 'daily_report_screen.dart';
-import 'halls_tables_screen.dart';
-import 'order_booth_screen.dart';
-import 'orders_screen.dart';
-import 'products_screen.dart';
-import 'sales_screen.dart';
-import 'settings_screen.dart';
-import 'staff_management_screen.dart';
-import 'users_screen.dart';
+import '../../theme/tillsync_tokens.dart';
+import '../shared_widgets/ui/ui.dart';
+import 'admin_modules.dart';
+import 'launcher_screen.dart';
 
 class AdminShell extends ConsumerStatefulWidget {
   const AdminShell({super.key});
@@ -27,98 +15,102 @@ class AdminShell extends ConsumerStatefulWidget {
 }
 
 class _AdminShellState extends ConsumerState<AdminShell> {
+  String? _openModuleId;
+  bool _maximised = false;
   String _search = '';
+
+  void _open(String id) {
+    final module = moduleById(id);
+    if (module == null || module.addOn) return;
+    setState(() {
+      _openModuleId = id;
+      _maximised = false;
+      _search = '';
+    });
+    ref.read(adminSectionProvider.notifier).state = module.section;
+  }
+
+  void _closeToLauncher() {
+    setState(() {
+      _openModuleId = null;
+      _maximised = false;
+      _search = '';
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    final section = ref.watch(adminSectionProvider);
-    final session = ref.watch(sessionProvider);
-    final wide = MediaQuery.sizeOf(context).width >= 980;
-
-    Widget body;
-    String? hint;
-    switch (section) {
-      case AdminSection.booth:
-        body = const OrderBoothScreen();
-      case AdminSection.menu:
-        body = const MenuOrderBuilder(title: 'Menu POS');
-      case AdminSection.products:
-        hint = 'Search products...';
-        body = ProductsScreen(query: _search);
-      case AdminSection.orders:
-        hint = 'Search orders...';
-        body = OrdersScreen(query: _search);
-      case AdminSection.sales:
-        body = const SalesScreen();
-      case AdminSection.dailyReport:
-        body = const DailyReportScreen();
-      case AdminSection.analytics:
-        body = const AnalyticsScreen();
-      case AdminSection.users:
-        body = const UsersScreen();
-      case AdminSection.staff:
-        body = const StaffManagementScreen();
-      case AdminSection.tables:
-        body = const HallsTablesScreen();
-      case AdminSection.settings:
-        hint = 'Search settings...';
-        body = SettingsScreen(query: _search);
-    }
-
-    final content = Column(
-      children: [
-        AdminTopBar(
-          searchHint: hint,
-          onSearch: hint == null ? null : (v) => setState(() => _search = v),
-        ),
-        Expanded(child: body),
-      ],
-    );
+    final module = _openModuleId == null ? null : moduleById(_openModuleId!);
+    final size = MediaQuery.sizeOf(context);
+    final compact = size.width < 1366;
+    final insetH = _maximised ? 12.0 : (compact ? TsSize.windowInsetHCompact : TsSize.windowInsetH);
+    final insetTop = _maximised ? 12.0 : TsSize.windowInsetTop;
+    final insetBottom = _maximised ? 12.0 : TsSize.windowInsetBottom;
 
     return Scaffold(
-      backgroundColor: TillColors.canvas,
-      drawer: wide
-          ? null
-          : Drawer(
-              backgroundColor: TillColors.sidebar,
-              child: AdminSidebar(
-                section: section,
-                userName: session.name ?? 'Admin User',
-                onSelect: (s) {
-                  ref.read(adminSectionProvider.notifier).state = s;
-                  Navigator.pop(context);
-                },
-                onLogout: () => ref.read(sessionProvider.notifier).logout(),
-              ),
-            ),
-      appBar: wide
-          ? null
-          : AppBar(
-              title: const Row(
-                children: [
-                  AppLogo.header(),
-                  SizedBox(width: 10),
-                  Text('Admin'),
-                ],
-              ),
-              actions: const [
-                Padding(
-                  padding: EdgeInsets.only(right: 12),
-                  child: SizedBox.shrink(),
-                ),
-              ],
-            ),
-      body: Row(
+      body: Stack(
+        fit: StackFit.expand,
         children: [
-          if (wide)
-            AdminSidebar(
-              section: section,
-              userName: session.name ?? 'Admin User',
-              onSelect: (s) =>
-                  ref.read(adminSectionProvider.notifier).state = s,
-              onLogout: () => ref.read(sessionProvider.notifier).logout(),
+          LauncherScreen(
+            onOpenModule: _open,
+            onLock: () => ref.read(sessionProvider.notifier).logout(),
+          ),
+          if (module != null)
+            Positioned.fill(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(insetH, insetTop, insetH, insetBottom),
+                child: AppWindow(
+                  title: module.label,
+                  icon: module.icon,
+                  iconColor: module.color,
+                  onMinimise: _closeToLauncher,
+                  onMaximise: () => setState(() => _maximised = !_maximised),
+                  onClose: _closeToLauncher,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (module.searchHint != null)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(
+                            TsSpace.windowPadH,
+                            TsSpace.s12,
+                            TsSpace.windowPadH,
+                            0,
+                          ),
+                          child: SizedBox(
+                            height: TsSize.inputHeight,
+                            child: TextField(
+                              onChanged: (v) => setState(() => _search = v),
+                              style: TsText.body,
+                              decoration: InputDecoration(
+                                hintText: module.searchHint,
+                                prefixIcon: const Icon(Icons.search, size: 18),
+                                isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                filled: true,
+                                fillColor: TsColors.surfaceRaised,
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(TsRadius.input),
+                                  borderSide: const BorderSide(color: TsColors.borderInput),
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(TsRadius.input),
+                                  borderSide: const BorderSide(color: TsColors.borderInput),
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(TsRadius.input),
+                                  borderSide: const BorderSide(color: TsColors.accent, width: 1.5),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      Expanded(child: module.builder(query: _search)),
+                    ],
+                  ),
+                ),
+              ),
             ),
-          Expanded(child: content),
         ],
       ),
     );

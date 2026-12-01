@@ -7,9 +7,11 @@ import 'presentation/admin/admin_shell.dart';
 import 'presentation/auth/admin_on_tablet_screen.dart';
 import 'presentation/auth/host_setup_screen.dart';
 import 'presentation/auth/login_screen.dart';
+import 'presentation/auth/waiter_on_desktop_screen.dart';
 import 'presentation/waiter/waiter_shell.dart';
 import 'providers.dart';
 import 'theme/app_theme.dart';
+import 'theme/tillsync_tokens.dart';
 
 class TillSyncApp extends ConsumerWidget {
   const TillSyncApp({super.key});
@@ -27,7 +29,9 @@ class TillSyncApp extends ConsumerWidget {
     } else if (session.role == UserRole.admin) {
       home = isWaiterDevice ? const AdminOnTabletScreen() : const AdminShell();
     } else {
-      home = const WaiterShell();
+      home = isWaiterDevice
+          ? const WaiterShell()
+          : const WaiterOnDesktopScreen();
     }
 
     return MaterialApp(
@@ -37,14 +41,14 @@ class TillSyncApp extends ConsumerWidget {
       builder: (context, child) {
         ErrorWidget.builder = (details) {
           return Material(
-            color: TillColors.canvas,
+            color: TsColors.surface,
             child: Center(
               child: Padding(
                 padding: const EdgeInsets.all(24),
                 child: Text(
                   'Something went wrong.\n${details.exceptionAsString()}',
                   textAlign: TextAlign.center,
-                  style: const TextStyle(color: TillColors.danger),
+                  style: const TextStyle(color: TsColors.danger),
                 ),
               ),
             ),

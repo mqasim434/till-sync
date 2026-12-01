@@ -1,5 +1,5 @@
-import { db } from '../db/db';
-import type { AnalyticsSummary, DailyReport } from '../types';
+import { db, expenses } from '../db/db';
+import type { AnalyticsSummary, DailyReport, PnlSummary } from '../types';
 
 function localDate(d = new Date()): string {
   const y = d.getFullYear();
@@ -155,5 +155,59 @@ export function getAnalyticsSummary(from?: string, to?: string): AnalyticsSummar
       revenue_cents: Number(r.revenue_cents),
       order_count: Number(r.order_count),
     })),
+  };
+}
+
+/** Paid / non-cancelled sales vs expenses for a date range (day_key / spent_at date). */
+export function getPnlSummary(from?: string, to?: string): PnlSummary {
+  const fromDay = (from ?? localDate()).slice(0, 10);
+  const toDay = (to ?? localDate()).slice(0, 10);
+
+  const salesRow = db
+    .prepare(
+      `SELECT COALESCE(SUM(total_cents), 0) AS sales_cents
+       FROM orders
+       WHERE status != 'cancelled'
+         AND COALESCE(payment_status, 'unpaid') = 'paid'
+         AND day_key >= ?
+         AND day_key <= ?`,
+    )
+    .get(fromDay, toDay) as { sales_cents: number };
+
+  const expenseList = expenses.list({ from: fromDay, to: toDay });
+  const expensesCents = expenseList.reduce((sum, e) => sum + e.amount_cents, 0);
+
+  const byCategoryRaw = db
+    .prepare(
+      `SELECT e.category_id AS category_id,
+              c.name AS name,
+              COALESCE(SUM(e.amount_cents), 0) AS amount_cents
+       FROM expenses e
+       JOIN expense_categories c ON c.id = e.category_id
+       WHERE e.deleted = 0
+         AND substr(e.spent_at, 1, 10) >= ?
+         AND substr(e.spent_at, 1, 10) <= ?
+       GROUP BY e.category_id, c.name
+       ORDER BY amount_cents DESC, c.name COLLATE NOCASE`,
+    )
+    .all(fromDay, toDay) as Array<{
+    category_id: string;
+    name: string;
+    amount_cents: number;
+  }>;
+
+  const salesCents = Number(salesRow.sales_cents);
+  return {
+    from: fromDay,
+    to: toDay,
+    sales_cents: salesCents,
+    expenses_cents: expensesCents,
+    net_cents: salesCents - expensesCents,
+    by_category: byCategoryRaw.map((r) => ({
+      category_id: r.category_id,
+      name: r.name,
+      amount_cents: Number(r.amount_cents),
+    })),
+    expenses: expenseList,
   };
 }

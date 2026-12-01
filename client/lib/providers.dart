@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'data/api/api_client.dart';
 import 'data/api/discovery_service.dart';
+import 'data/audio/order_alert_player.dart';
 import 'data/host/host_process.dart';
 import 'data/local_db/local_db.dart';
 import 'data/prefs/app_prefs.dart';
@@ -91,6 +92,14 @@ final ordersProvider = StreamProvider<List<Order>>((ref) {
   return ref.watch(localDbProvider).watchOrders();
 });
 
+final ingredientsProvider = StreamProvider<List<Ingredient>>((ref) {
+  return ref.watch(localDbProvider).watchIngredients();
+});
+
+final recipesProvider = StreamProvider<List<Recipe>>((ref) {
+  return ref.watch(localDbProvider).watchRecipes();
+});
+
 final pendingCountProvider = StreamProvider<int>((ref) {
   return ref.watch(localDbProvider).watchPendingCount();
 });
@@ -116,14 +125,13 @@ class CartNotifier extends Notifier<List<CartLine>> {
 
   void add(Product product, {ProductVariant? variant}) {
     if (!product.available) return;
-    if (product.trackQty && product.stockQty <= 0) return;
+    // Soft stock gate is enforced at place-order (warning + required note), not here.
     final index = state.indexWhere((l) => l.product.id == product.id && l.variant?.id == variant?.id);
     if (index == -1) {
       state = [...state, CartLine(product: product, qty: 1, variant: variant)];
       return;
     }
     final current = state[index];
-    if (product.trackQty && current.qty >= product.stockQty) return;
     final next = [...state];
     next[index] = current.copyWith(qty: current.qty + 1);
     state = next;
@@ -162,6 +170,10 @@ final syncControllerProvider = Provider<SyncController>((ref) {
 
 class SyncController {
   SyncController(this._ref) {
+    _orderAlert = OrderAlertPlayer();
+    if (OrderAlertPlayer.isDesktopAlertSupported) {
+      unawaited(_orderAlert.ensureReady());
+    }
     _engine = SyncEngine(
       db: _ref.read(localDbProvider),
       api: _ref.read(apiClientProvider),
@@ -170,6 +182,14 @@ class SyncController {
       },
       onFloor: (floor) {
         _ref.read(floorPlanProvider.notifier).replace(floor);
+      },
+      onOrderCreated: (order) {
+        unawaited(
+          _orderAlert.onRemoteOrderCreated(
+            order: order,
+            localUserId: _ref.read(sessionProvider).userId,
+          ),
+        );
       },
       onRediscover: _rediscover,
       onHostResolved: (endpoint) async {
@@ -181,6 +201,7 @@ class SyncController {
 
   final Ref _ref;
   late SyncEngine _engine;
+  late final OrderAlertPlayer _orderAlert;
   bool _started = false;
   bool _starting = false;
   bool _restartQueued = false;
@@ -243,6 +264,22 @@ class SyncController {
       final discovery = _ref.read(discoveryProvider);
       var baseUrl = session.hostBaseUrl;
       var hostId = session.hostId;
+
+      // Desktop: bring local host up before health/sync so Dio "connection refused"
+      // is not spammed (and so the IDE debugger does not pause on every attempt).
+      try {
+        final host = _ref.read(hostProcessProvider);
+        if (host.isDesktopHostMachine) {
+          final up = await host.ensureRunning();
+          if (up && (baseUrl == null || baseUrl.isEmpty || baseUrl.contains('127.0.0.1') || baseUrl.contains('localhost'))) {
+            baseUrl = host.localBaseUrl;
+            await _ref.read(sessionProvider.notifier).setHost(
+                  baseUrl,
+                  hostId: hostId,
+                );
+          }
+        }
+      } catch (_) {}
 
       if (baseUrl != null && baseUrl.isNotEmpty) {
         api.setBaseUrl(baseUrl);
@@ -314,5 +351,6 @@ class SyncController {
       _ref.read(hostProcessProvider).stopWatchdog();
     } catch (_) {}
     unawaited(_engine.stop());
+    unawaited(_orderAlert.dispose());
   }
 }

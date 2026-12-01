@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { WebSocketServer, WebSocket } from 'ws';
-import { submitOrder } from '../services/orderService';
-import type { SubmitOrderPayload, WsOutgoing } from '../types';
+import { processSyncPush } from '../services/syncPush';
+import type { WsOutgoing } from '../types';
 import { onBroadcast } from './broadcast';
 
 const HEARTBEAT_TIMEOUT_MS = 30_000;
@@ -100,30 +100,16 @@ async function handleMessage(
   }
 
   if (typed.type === 'sync.push') {
-    const entityType = typed.entity_type;
-    const payload = typed.payload as Record<string, unknown> | undefined;
-    const id = typeof payload?.id === 'string' ? payload.id : '';
-
-    try {
-      if (entityType === 'order') {
-        const result = submitOrder(payload as unknown as SubmitOrderPayload);
-        send(state.socket, { type: 'sync.ack', id, status: result.status, order: result.order });
-        return;
-      }
-      send(state.socket, {
-        type: 'sync.ack',
-        id,
-        status: 'error',
-        error: `Unknown entity_type: ${String(entityType)}`,
-      });
-    } catch (err) {
-      app.log.error({ err, entityType, id }, 'sync.push failed');
-      send(state.socket, {
-        type: 'sync.ack',
-        id,
-        status: 'error',
-        error: err instanceof Error ? err.message : 'Sync failed',
-      });
+    const ack = processSyncPush({
+      entity_type: typed.entity_type,
+      payload: typed.payload,
+    });
+    if (ack.status === 'error') {
+      app.log.error(
+        { entityType: typed.entity_type, id: ack.id, error: ack.error },
+        'sync.push failed',
+      );
     }
+    send(state.socket, ack);
   }
 }

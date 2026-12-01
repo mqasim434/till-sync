@@ -140,6 +140,100 @@ class ApiClient {
     return list.map((e) => MenuCategory.fromJson(e as Map<String, dynamic>)).toList();
   }
 
+  Future<List<Ingredient>> fetchIngredients({bool includeInactive = false}) async {
+    final res = await _dio.get<Map<String, dynamic>>(
+      '/api/ingredients',
+      queryParameters: includeInactive ? {'all': '1'} : null,
+    );
+    final list = res.data?['ingredients'] as List<dynamic>? ?? [];
+    return list.map((e) => Ingredient.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  Future<Ingredient> upsertIngredient(Map<String, dynamic> body) async {
+    try {
+      final res = await _dio.post<Map<String, dynamic>>('/api/ingredients', data: body);
+      return Ingredient.fromJson(res.data?['ingredient'] as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw ApiException(messageFromDio(e));
+    }
+  }
+
+  Future<Ingredient> receiveIngredient(String id, {required double delta, String? note}) async {
+    try {
+      final res = await _dio.post<Map<String, dynamic>>(
+        '/api/ingredients/$id/receive',
+        data: {'delta': delta, if (note != null) 'note': note},
+      );
+      return Ingredient.fromJson(res.data?['ingredient'] as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw ApiException(messageFromDio(e));
+    }
+  }
+
+  Future<Ingredient> setIngredientQty(String id, {required double stockQty, String? note}) async {
+    try {
+      final res = await _dio.post<Map<String, dynamic>>(
+        '/api/ingredients/$id/set-qty',
+        data: {'stock_qty': stockQty, if (note != null) 'note': note},
+      );
+      return Ingredient.fromJson(res.data?['ingredient'] as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw ApiException(messageFromDio(e));
+    }
+  }
+
+  Future<Product> receiveProductStock(String id, {required int delta, String? note}) async {
+    try {
+      final res = await _dio.post<Map<String, dynamic>>(
+        '/api/products/$id/receive',
+        data: {'delta': delta, if (note != null) 'note': note},
+      );
+      return Product.fromJson(res.data?['product'] as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw ApiException(messageFromDio(e));
+    }
+  }
+
+  Future<Product> setProductStockQty(String id, {required int stockQty, String? note}) async {
+    try {
+      final res = await _dio.post<Map<String, dynamic>>(
+        '/api/products/$id/set-qty',
+        data: {'stock_qty': stockQty, if (note != null) 'note': note},
+      );
+      return Product.fromJson(res.data?['product'] as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw ApiException(messageFromDio(e));
+    }
+  }
+
+  Future<List<Recipe>> fetchAllRecipes() async {
+    final res = await _dio.get<Map<String, dynamic>>('/api/recipes');
+    final list = res.data?['recipes'] as List<dynamic>? ?? [];
+    return list.map((e) => Recipe.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  Future<List<Recipe>> fetchProductRecipes(String productId) async {
+    final res = await _dio.get<Map<String, dynamic>>('/api/products/$productId/recipes');
+    final list = res.data?['recipes'] as List<dynamic>? ?? [];
+    return list.map((e) => Recipe.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  Future<List<Recipe>> saveProductRecipes(
+    String productId,
+    List<Map<String, dynamic>> recipeDefs,
+  ) async {
+    try {
+      final res = await _dio.put<Map<String, dynamic>>(
+        '/api/products/$productId/recipes',
+        data: {'recipes': recipeDefs},
+      );
+      final list = res.data?['recipes'] as List<dynamic>? ?? [];
+      return list.map((e) => Recipe.fromJson(e as Map<String, dynamic>)).toList();
+    } on DioException catch (e) {
+      throw ApiException(messageFromDio(e));
+    }
+  }
+
   Future<FloorPlan> fetchFloor() async {
     final res = await _dio.get<Map<String, dynamic>>('/api/floor');
     return FloorPlan.fromJson(res.data ?? {});
@@ -582,5 +676,66 @@ class ApiClient {
     } on DioException catch (e) {
       throw ApiException(messageFromDio(e));
     }
+  }
+
+  Future<List<ExpenseCategory>> fetchExpenseCategories() async {
+    final res = await _dio.get<Map<String, dynamic>>('/api/expense-categories');
+    final list = res.data?['categories'] as List<dynamic>? ?? [];
+    return list
+        .whereType<Map>()
+        .map((e) => ExpenseCategory.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<ExpenseCategory> createExpenseCategory(String name) async {
+    final res = await _dio.post<Map<String, dynamic>>(
+      '/api/expense-categories',
+      data: {'name': name},
+    );
+    return ExpenseCategory.fromJson(Map<String, dynamic>.from(res.data?['category'] as Map));
+  }
+
+  Future<ExpenseCategory> renameExpenseCategory(String id, String name) async {
+    final res = await _dio.patch<Map<String, dynamic>>(
+      '/api/expense-categories/$id',
+      data: {'name': name},
+    );
+    return ExpenseCategory.fromJson(Map<String, dynamic>.from(res.data?['category'] as Map));
+  }
+
+  Future<void> deleteExpenseCategory(String id) async {
+    await _dio.delete<Map<String, dynamic>>('/api/expense-categories/$id');
+  }
+
+  Future<List<Expense>> fetchExpenses({String? from, String? to}) async {
+    final res = await _dio.get<Map<String, dynamic>>(
+      '/api/expenses',
+      queryParameters: {
+        if (from != null) 'from': from,
+        if (to != null) 'to': to,
+      },
+    );
+    final list = res.data?['expenses'] as List<dynamic>? ?? [];
+    return list
+        .whereType<Map>()
+        .map((e) => Expense.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<Expense> upsertExpense(Map<String, dynamic> body) async {
+    final res = await _dio.post<Map<String, dynamic>>('/api/expenses', data: body);
+    return Expense.fromJson(Map<String, dynamic>.from(res.data?['expense'] as Map));
+  }
+
+  Future<void> deleteExpense(String id) async {
+    await _dio.delete<Map<String, dynamic>>('/api/expenses/$id');
+  }
+
+  Future<PnlSummary> fetchPnl({required String from, required String to}) async {
+    final res = await _dio.get<Map<String, dynamic>>(
+      '/api/analytics/pnl',
+      queryParameters: {'from': from, 'to': to},
+    );
+    return PnlSummary.fromJson(res.data ?? {});
   }
 }

@@ -201,6 +201,183 @@ class LocalDb {
     });
   }
 
+  Stream<List<models.Ingredient>> watchIngredients() {
+    return (db.select(db.ingredients)
+          ..orderBy([(t) => OrderingTerm.asc(t.name)]))
+        .watch()
+        .map((rows) => rows.map(_mapIngredient).toList());
+  }
+
+  Future<List<models.Ingredient>> listIngredients() async {
+    final rows = await (db.select(db.ingredients)..orderBy([(t) => OrderingTerm.asc(t.name)])).get();
+    return rows.map(_mapIngredient).toList();
+  }
+
+  Future<void> upsertIngredient(models.Ingredient ingredient) async {
+    await db.into(db.ingredients).insertOnConflictUpdate(
+          IngredientsCompanion(
+            id: Value(ingredient.id),
+            name: Value(ingredient.name),
+            unit: Value(ingredient.unit.apiName),
+            stockQty: Value(ingredient.stockQty),
+            lowStockQty: Value(ingredient.lowStockQty),
+            active: Value(ingredient.active ? 1 : 0),
+            updatedAt: Value(ingredient.updatedAt),
+          ),
+        );
+  }
+
+  Future<void> replaceIngredients(List<models.Ingredient> items) async {
+    await db.transaction(() async {
+      await db.delete(db.ingredients).go();
+      for (final item in items) {
+        await upsertIngredient(item);
+      }
+    });
+  }
+
+  Future<void> updateIngredientQty(String id, double newQty) async {
+    await (db.update(db.ingredients)..where((t) => t.id.equals(id))).write(
+      IngredientsCompanion(
+        stockQty: Value(newQty),
+        updatedAt: Value(DateTime.now().toUtc().toIso8601String()),
+      ),
+    );
+  }
+
+  Future<List<models.Recipe>> listRecipes() async {
+    final rows = await db.select(db.recipes).get();
+    final result = <models.Recipe>[];
+    for (final row in rows) {
+      result.add(await _recipeWithLines(row));
+    }
+    return result;
+  }
+
+  Stream<List<models.Recipe>> watchRecipes() {
+    return (db.select(db.recipes)).watch().asyncMap((rows) async {
+      final result = <models.Recipe>[];
+      for (final row in rows) {
+        result.add(await _recipeWithLines(row));
+      }
+      return result;
+    });
+  }
+
+  Future<List<models.Recipe>> listRecipesForProduct(String productId) async {
+    final rows = await (db.select(db.recipes)..where((t) => t.productId.equals(productId))).get();
+    final result = <models.Recipe>[];
+    for (final row in rows) {
+      result.add(await _recipeWithLines(row));
+    }
+    return result;
+  }
+
+  Future<void> replaceRecipes(List<models.Recipe> items) async {
+    await db.transaction(() async {
+      await db.delete(db.recipeLines).go();
+      await db.delete(db.recipes).go();
+      for (final recipe in items) {
+        await _upsertRecipe(recipe);
+      }
+    });
+  }
+
+  Future<void> replaceRecipesForProduct(String productId, List<models.Recipe> items) async {
+    await db.transaction(() async {
+      final existing = await (db.select(db.recipes)..where((t) => t.productId.equals(productId))).get();
+      for (final r in existing) {
+        await (db.delete(db.recipeLines)..where((t) => t.recipeId.equals(r.id))).go();
+      }
+      await (db.delete(db.recipes)..where((t) => t.productId.equals(productId))).go();
+      for (final recipe in items) {
+        await _upsertRecipe(recipe);
+      }
+    });
+  }
+
+  Future<void> _upsertRecipe(models.Recipe recipe) async {
+    await db.into(db.recipes).insertOnConflictUpdate(
+          RecipesCompanion(
+            id: Value(recipe.id),
+            productId: Value(recipe.productId),
+            variantId: Value(recipe.variantId),
+            updatedAt: Value(recipe.updatedAt.isEmpty
+                ? DateTime.now().toUtc().toIso8601String()
+                : recipe.updatedAt),
+          ),
+        );
+    for (final line in recipe.lines) {
+      await db.into(db.recipeLines).insertOnConflictUpdate(
+            RecipeLinesCompanion(
+              id: Value(line.id.isEmpty ? _uuid.v4() : line.id),
+              recipeId: Value(recipe.id),
+              ingredientId: Value(line.ingredientId),
+              qty: Value(line.qty),
+            ),
+          );
+    }
+  }
+
+  Future<models.Recipe> _recipeWithLines(Recipe row) async {
+    final lines = await (db.select(db.recipeLines)..where((t) => t.recipeId.equals(row.id))).get();
+    final mapped = <models.RecipeLine>[];
+    for (final line in lines) {
+      final ing = await (db.select(db.ingredients)..where((t) => t.id.equals(line.ingredientId))).getSingleOrNull();
+      mapped.add(
+        models.RecipeLine(
+          id: line.id,
+          recipeId: line.recipeId,
+          ingredientId: line.ingredientId,
+          qty: line.qty,
+          ingredientName: ing?.name,
+          ingredientUnit: ing == null ? null : models.IngredientUnitX.fromName(ing.unit),
+        ),
+      );
+    }
+    return models.Recipe(
+      id: row.id,
+      productId: row.productId,
+      variantId: row.variantId,
+      updatedAt: row.updatedAt,
+      lines: mapped,
+    );
+  }
+
+  models.Ingredient _mapIngredient(Ingredient row) {
+    return models.Ingredient(
+      id: row.id,
+      name: row.name,
+      unit: models.IngredientUnitX.fromName(row.unit),
+      stockQty: row.stockQty,
+      lowStockQty: row.lowStockQty,
+      active: row.active != 0,
+      updatedAt: row.updatedAt,
+    );
+  }
+
+  Future<models.Recipe?> _resolveRecipeForSale(String productId, String? variantName) async {
+    final all = await listRecipesForProduct(productId);
+    if (all.isEmpty) return null;
+    if (variantName != null && variantName.trim().isNotEmpty) {
+      final product = await (db.select(db.products)..where((t) => t.id.equals(productId))).getSingleOrNull();
+      if (product != null) {
+        final variants = _mapProduct(product).variants;
+        for (final v in variants) {
+          if (v.name == variantName.trim()) {
+            for (final r in all) {
+              if (r.variantId == v.id && r.lines.isNotEmpty) return r;
+            }
+          }
+        }
+      }
+    }
+    for (final r in all) {
+      if ((r.variantId == null || r.variantId!.isEmpty) && r.lines.isNotEmpty) return r;
+    }
+    return null;
+  }
+
   models.MenuCategory _mapCategory(Category row) {
     return models.MenuCategory(id: row.id, name: row.name, sortOrder: row.sortOrder);
   }
@@ -415,25 +592,41 @@ class LocalDb {
               ),
             );
 
-        final product = await (db.select(db.products)..where((t) => t.id.equals(item.productId))).getSingle();
-        if (product.trackQty != 0) {
-          await (db.update(db.products)..where((t) => t.id.equals(item.productId))).write(
-            ProductsCompanion(
-              stockQty: Value(product.stockQty - item.qty),
-              updatedAt: Value(now),
-            ),
-          );
-
-          await db.into(db.stockMovements).insert(
-              StockMovementsCompanion(
-                id: Value(_uuid.v4()),
-                productId: Value(item.productId),
-                delta: Value(-item.qty),
-                reason: const Value('sale'),
-                orderId: Value(orderId),
-                createdAt: Value(now),
+        final recipe = await _resolveRecipeForSale(item.productId, item.variantName);
+        if (recipe != null && recipe.lines.isNotEmpty) {
+          for (final line in recipe.lines) {
+            final ing = await (db.select(db.ingredients)..where((t) => t.id.equals(line.ingredientId))).getSingleOrNull();
+            if (ing == null) continue;
+            final next = ing.stockQty - (line.qty * item.qty);
+            await (db.update(db.ingredients)..where((t) => t.id.equals(line.ingredientId))).write(
+              IngredientsCompanion(
+                stockQty: Value(next < 0 ? 0 : next),
+                updatedAt: Value(now),
               ),
             );
+          }
+        } else {
+          final product = await (db.select(db.products)..where((t) => t.id.equals(item.productId))).getSingle();
+          if (product.trackQty != 0) {
+            final next = product.stockQty - item.qty;
+            await (db.update(db.products)..where((t) => t.id.equals(item.productId))).write(
+              ProductsCompanion(
+                stockQty: Value(next < 0 ? 0 : next),
+                updatedAt: Value(now),
+              ),
+            );
+
+            await db.into(db.stockMovements).insert(
+                  StockMovementsCompanion(
+                    id: Value(_uuid.v4()),
+                    productId: Value(item.productId),
+                    delta: Value(-item.qty),
+                    reason: const Value('sale'),
+                    orderId: Value(orderId),
+                    createdAt: Value(now),
+                  ),
+                );
+          }
         }
       }
 

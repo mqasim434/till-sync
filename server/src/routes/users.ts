@@ -4,16 +4,17 @@ import { users } from '../db/db';
 import { requireAdmin } from '../middleware/auth';
 import { HttpError } from '../middleware/errorHandler';
 import { broadcast } from '../ws/broadcast';
+import { Limits } from '../validation/limits';
 
-const createBody = z.object({
-  name: z.string().min(1).max(80),
-  pin: z.string().min(4).max(8),
+export const userCreateBody = z.object({
+  name: z.string().min(1).max(Limits.userName),
+  pin: z.string().min(Limits.pinMin).max(Limits.pinMax),
   role: z.enum(['admin', 'waiter']).default('waiter'),
 });
 
-const patchBody = z.object({
-  name: z.string().min(1).max(80).optional(),
-  pin: z.string().min(4).max(8).optional(),
+export const userPatchBody = z.object({
+  name: z.string().min(1).max(Limits.userName).optional(),
+  pin: z.string().min(Limits.pinMin).max(Limits.pinMax).optional(),
   role: z.enum(['admin', 'waiter']).optional(),
   active: z.boolean().optional(),
 });
@@ -30,7 +31,7 @@ export const userRoutes: FastifyPluginAsync = async (app) => {
 
   app.post('/api/users', async (request, reply) => {
     requireAdmin(request);
-    const body = createBody.parse(request.body);
+    const body = userCreateBody.parse(request.body);
     if (users.getByName(body.name)) {
       throw new HttpError(409, 'A user with that name already exists');
     }
@@ -42,7 +43,7 @@ export const userRoutes: FastifyPluginAsync = async (app) => {
   app.patch('/api/users/:id', async (request, reply) => {
     requireAdmin(request);
     const { id } = request.params as { id: string };
-    const body = patchBody.parse(request.body);
+    const body = userPatchBody.parse(request.body);
     const updated = users.update(id, {
       name: body.name,
       pin: body.pin,

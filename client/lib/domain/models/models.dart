@@ -568,7 +568,7 @@ class HostSettings {
     final network = json['network'] as Map<String, dynamic>? ?? {};
     final backup = json['backup'] as Map<String, dynamic>? ?? {};
     return HostSettings(
-      restaurantName: json['restaurant_name'] as String? ?? 'Jugnoo Sajji',
+      restaurantName: json['restaurant_name'] as String? ?? 'TillSync',
       contactPhone: json['contact_phone'] as String? ?? '',
       address: json['address'] as String? ?? '',
       customerPrinter: json['customer_printer'] as String? ?? '',
@@ -1033,17 +1033,310 @@ class SalarySlip {
   }
 }
 
+enum IngredientUnit { g, ml, pcs }
+
+extension IngredientUnitX on IngredientUnit {
+  String get apiName => name;
+  String get label => switch (this) {
+        IngredientUnit.g => 'g',
+        IngredientUnit.ml => 'ml',
+        IngredientUnit.pcs => 'pcs',
+      };
+
+  static IngredientUnit fromName(String? name) {
+    switch (name) {
+      case 'ml':
+        return IngredientUnit.ml;
+      case 'pcs':
+        return IngredientUnit.pcs;
+      case 'g':
+      default:
+        return IngredientUnit.g;
+    }
+  }
+}
+
+class Ingredient {
+  const Ingredient({
+    required this.id,
+    required this.name,
+    required this.unit,
+    required this.stockQty,
+    this.lowStockQty = 0,
+    this.active = true,
+    required this.updatedAt,
+  });
+
+  final String id;
+  final String name;
+  final IngredientUnit unit;
+  final double stockQty;
+  final double lowStockQty;
+  final bool active;
+  final String updatedAt;
+
+  bool get isLowStock => lowStockQty > 0 && stockQty <= lowStockQty;
+
+  String formatQty([double? qty]) {
+    final v = qty ?? stockQty;
+    return formatIngredientQty(v, unit);
+  }
+
+  factory Ingredient.fromJson(Map<String, dynamic> json) {
+    return Ingredient(
+      id: json['id'] as String,
+      name: json['name'] as String,
+      unit: IngredientUnitX.fromName(json['unit'] as String?),
+      stockQty: (json['stock_qty'] as num?)?.toDouble() ?? 0,
+      lowStockQty: (json['low_stock_qty'] as num?)?.toDouble() ?? 0,
+      active: Product._asBool(json['active']),
+      updatedAt: json['updated_at'] as String? ?? '',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'unit': unit.apiName,
+        'stock_qty': stockQty,
+        'low_stock_qty': lowStockQty,
+        'active': active,
+        'updated_at': updatedAt,
+      };
+
+  Ingredient copyWith({double? stockQty, double? lowStockQty, bool? active, String? updatedAt}) {
+    return Ingredient(
+      id: id,
+      name: name,
+      unit: unit,
+      stockQty: stockQty ?? this.stockQty,
+      lowStockQty: lowStockQty ?? this.lowStockQty,
+      active: active ?? this.active,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+}
+
+String formatIngredientQty(double qty, IngredientUnit unit) {
+  if (unit == IngredientUnit.pcs) {
+    return qty == qty.roundToDouble() ? '${qty.round()} pcs' : '${qty.toStringAsFixed(1)} pcs';
+  }
+  if (unit == IngredientUnit.g) {
+    if (qty >= 1000) {
+      final kg = qty / 1000;
+      return kg == kg.roundToDouble() ? '${kg.round()} kg' : '${kg.toStringAsFixed(2)} kg';
+    }
+    return qty == qty.roundToDouble() ? '${qty.round()} g' : '${qty.toStringAsFixed(0)} g';
+  }
+  // ml
+  if (qty >= 1000) {
+    final liters = qty / 1000;
+    return liters == liters.roundToDouble() ? '${liters.round()} L' : '${liters.toStringAsFixed(2)} L';
+  }
+  return qty == qty.roundToDouble() ? '${qty.round()} ml' : '${qty.toStringAsFixed(0)} ml';
+}
+
+class RecipeLine {
+  const RecipeLine({
+    required this.id,
+    required this.recipeId,
+    required this.ingredientId,
+    required this.qty,
+    this.ingredientName,
+    this.ingredientUnit,
+  });
+
+  final String id;
+  final String recipeId;
+  final String ingredientId;
+  final double qty;
+  final String? ingredientName;
+  final IngredientUnit? ingredientUnit;
+
+  factory RecipeLine.fromJson(Map<String, dynamic> json) {
+    return RecipeLine(
+      id: json['id'] as String? ?? '',
+      recipeId: json['recipe_id'] as String? ?? '',
+      ingredientId: json['ingredient_id'] as String,
+      qty: (json['qty'] as num).toDouble(),
+      ingredientName: json['ingredient_name'] as String?,
+      ingredientUnit: json['ingredient_unit'] == null
+          ? null
+          : IngredientUnitX.fromName(json['ingredient_unit'] as String?),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'ingredient_id': ingredientId,
+        'qty': qty,
+      };
+}
+
+class Recipe {
+  const Recipe({
+    required this.id,
+    required this.productId,
+    this.variantId,
+    required this.lines,
+    this.updatedAt = '',
+  });
+
+  final String id;
+  final String productId;
+  final String? variantId;
+  final List<RecipeLine> lines;
+  final String updatedAt;
+
+  factory Recipe.fromJson(Map<String, dynamic> json) {
+    final rawLines = json['lines'] as List<dynamic>? ?? [];
+    return Recipe(
+      id: json['id'] as String? ?? '',
+      productId: json['product_id'] as String,
+      variantId: json['variant_id'] as String?,
+      updatedAt: json['updated_at'] as String? ?? '',
+      lines: rawLines.map((e) => RecipeLine.fromJson(Map<String, dynamic>.from(e as Map))).toList(),
+    );
+  }
+}
+
 enum AdminSection {
   booth,
   menu,
   products,
+  stock,
   orders,
   sales,
   dailyReport,
   analytics,
+  expenses,
   users,
   staff,
   tables,
   settings,
+}
+
+class ExpenseCategory {
+  const ExpenseCategory({
+    required this.id,
+    required this.name,
+    this.sortOrder = 0,
+  });
+
+  final String id;
+  final String name;
+  final int sortOrder;
+
+  factory ExpenseCategory.fromJson(Map<String, dynamic> json) {
+    return ExpenseCategory(
+      id: json['id'] as String,
+      name: json['name'] as String,
+      sortOrder: (json['sort_order'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class Expense {
+  const Expense({
+    required this.id,
+    required this.title,
+    this.description,
+    required this.categoryId,
+    required this.categoryName,
+    required this.amountCents,
+    this.imageUrl,
+    required this.spentAt,
+    this.createdByUserId,
+    required this.createdAt,
+    required this.updatedAt,
+    this.deleted = 0,
+  });
+
+  final String id;
+  final String title;
+  final String? description;
+  final String categoryId;
+  final String categoryName;
+  final int amountCents;
+  final String? imageUrl;
+  final String spentAt;
+  final String? createdByUserId;
+  final String createdAt;
+  final String updatedAt;
+  final int deleted;
+
+  factory Expense.fromJson(Map<String, dynamic> json) {
+    return Expense(
+      id: json['id'] as String,
+      title: json['title'] as String? ?? '',
+      description: json['description'] as String?,
+      categoryId: json['category_id'] as String? ?? '',
+      categoryName: json['category_name'] as String? ?? '',
+      amountCents: (json['amount_cents'] as num?)?.toInt() ?? 0,
+      imageUrl: json['image_url'] as String?,
+      spentAt: json['spent_at'] as String? ?? '',
+      createdByUserId: json['created_by_user_id'] as String?,
+      createdAt: json['created_at'] as String? ?? '',
+      updatedAt: json['updated_at'] as String? ?? '',
+      deleted: (json['deleted'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class PnlByCategory {
+  const PnlByCategory({
+    required this.categoryId,
+    required this.name,
+    required this.amountCents,
+  });
+
+  final String categoryId;
+  final String name;
+  final int amountCents;
+
+  factory PnlByCategory.fromJson(Map<String, dynamic> json) {
+    return PnlByCategory(
+      categoryId: json['category_id'] as String? ?? '',
+      name: json['name'] as String? ?? '',
+      amountCents: (json['amount_cents'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class PnlSummary {
+  const PnlSummary({
+    required this.from,
+    required this.to,
+    required this.salesCents,
+    required this.expensesCents,
+    required this.netCents,
+    required this.byCategory,
+    required this.expenses,
+  });
+
+  final String from;
+  final String to;
+  final int salesCents;
+  final int expensesCents;
+  final int netCents;
+  final List<PnlByCategory> byCategory;
+  final List<Expense> expenses;
+
+  factory PnlSummary.fromJson(Map<String, dynamic> json) {
+    return PnlSummary(
+      from: json['from'] as String? ?? '',
+      to: json['to'] as String? ?? '',
+      salesCents: (json['sales_cents'] as num?)?.toInt() ?? 0,
+      expensesCents: (json['expenses_cents'] as num?)?.toInt() ?? 0,
+      netCents: (json['net_cents'] as num?)?.toInt() ?? 0,
+      byCategory: (json['by_category'] as List<dynamic>? ?? [])
+          .whereType<Map>()
+          .map((e) => PnlByCategory.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      expenses: (json['expenses'] as List<dynamic>? ?? [])
+          .whereType<Map>()
+          .map((e) => Expense.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+    );
+  }
 }
 

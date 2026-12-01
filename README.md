@@ -33,7 +33,7 @@ On first boot the host seeds a default admin user named `Admin` with PIN `1234`.
 |---|---|---|
 | `PORT` | `3000` | HTTP + WebSocket port |
 | `HOST` | `0.0.0.0` | Bind address |
-| `LOCATION_NAME` | `The Daily Grind` | Restaurant name on receipts / mDNS |
+| `LOCATION_NAME` | `TillSync` | Restaurant name on receipts / mDNS |
 | `CUSTOMER_PRINTER` / `KITCHEN_PRINTER` | unset | ESC/POS paths |
 | `LOG_LEVEL` | `info` | Pino log level |
 

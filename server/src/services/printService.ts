@@ -16,9 +16,11 @@ import {
 /** 80mm paper ≈ 48 characters with Font A. */
 const RECEIPT_WIDTH = 48;
 
-/** Printed brand (receipt header). ESC/POS cannot load custom TTF fonts — use built-in Font A. */
-const RECEIPT_BRAND = 'Jugno Sajji';
-const RECEIPT_TAGLINE = 'Har bite mein asli ur behtreen maza';
+/** Receipt header brand — venue name from settings, product fallback TillSync. */
+function receiptBrand(): string {
+  const name = settings.get().restaurant_name?.trim();
+  return name && name.length > 0 ? name : 'TillSync';
+}
 
 function money(cents: number, currency = 'PKR'): string {
   const amount = (cents / 100).toFixed(2);
@@ -110,13 +112,9 @@ async function printCustomerReceipt(order: OrderWithItems): Promise<boolean> {
     printer.bold(true);
     printer.setTextDoubleHeight();
     printer.setTextDoubleWidth();
-    printer.println(RECEIPT_BRAND.toUpperCase());
+    printer.println(receiptBrand().toUpperCase());
     printer.setTextNormal();
     printer.bold(false);
-    printer.newLine();
-    for (const line of wrapLine(RECEIPT_TAGLINE, RECEIPT_WIDTH)) {
-      printer.println(line);
-    }
     printer.newLine();
     printer.bold(true);
     printer.println('CUSTOMER RECEIPT');
@@ -212,10 +210,8 @@ async function printCustomerReceipt(order: OrderWithItems): Promise<boolean> {
     printer.bold(true);
     printer.println('Thank you for dining with us!');
     printer.bold(false);
-    printer.println(RECEIPT_BRAND);
-    for (const line of wrapLine(RECEIPT_TAGLINE, RECEIPT_WIDTH)) {
-      printer.println(line);
-    }
+    printer.println(receiptBrand());
+    printer.println('TillSync');
     printer.newLine();
     printer.println(order.display_id);
     printer.newLine();
@@ -285,8 +281,7 @@ export function formatCustomerReceipt(order: OrderWithItems): string[] {
   const subtotal = order.items.reduce((sum, i) => sum + i.qty * i.unit_price_cents, 0);
   const tax = Math.round((subtotal * taxBps) / 10_000);
   const lines = [
-    RECEIPT_BRAND.toUpperCase(),
-    ...wrapLine(RECEIPT_TAGLINE, RECEIPT_WIDTH),
+    receiptBrand().toUpperCase(),
     ...wrapLine(cfg.address, RECEIPT_WIDTH),
     cfg.contact_phone ? `Tel: ${cfg.contact_phone}` : '',
     '-'.repeat(RECEIPT_WIDTH),
@@ -354,6 +349,9 @@ export async function printOrderReceipts(
   order: OrderWithItems,
   options: { customer?: boolean; kitchen?: boolean } = { customer: true, kitchen: true },
 ): Promise<{ customer: boolean; kitchen: boolean; error?: string }> {
+  if (process.env.TILLSYNC_SKIP_PRINT === '1') {
+    return { customer: true, kitchen: true };
+  }
   const wantCustomer = options.customer !== false;
   const wantKitchen = options.kitchen !== false;
 
@@ -387,6 +385,8 @@ export async function printOrderReceipts(
 
 /** Booth finalize: customer receipt only (kitchen already printed on place/edit). */
 export async function printCustomerBill(order: OrderWithItems): Promise<boolean> {
+  if (process.env.TILLSYNC_SKIP_PRINT === '1') return true;
+
   const result = await printOrderReceipts(order, { customer: true, kitchen: false });
   if (!result.customer) {
     throw new Error(result.error ?? 'Customer bill print failed');
