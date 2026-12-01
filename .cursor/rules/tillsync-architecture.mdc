@@ -1,0 +1,17 @@
+---
+description: TillSync platform architecture rules (workspace, modules, license). Apply to all code changes.
+alwaysApply: true
+---
+
+# TillSync architecture rules
+
+- The plan is in docs/TILLSYNC_MODULAR_REFACTOR.md. Only do the phase the prompt names. Do not start the next phase.
+- Flutter is a pub workspace: shared code goes in packages/tillsync_core (logic, data, models, providers) or packages/tillsync_ui (tokens, widgets, shared screens). Apps in apps/ contain only their own screens and wiring. Never import one app from another.
+- Never duplicate code between apps. If two apps need it, move it into a package.
+- Server: core code in server/src/core, each optional feature in server/src/modules/<id> with a manifest.ts. A module registers its own routes, migrations and WebSocket events. Core must keep working when any module is disabled.
+- All migrations always run; modules only control which routes and behaviours are active.
+- The license is verified only on the server with the embedded public key. Never commit private keys (*.pem) or signed client licenses.
+- Keep existing API payloads and WebSocket events backward compatible unless the phase says otherwise. Bump API_VERSION when the contract changes.
+- Offline first: no feature may require internet on the LAN apps.
+- UI follows .cursor/rules/tillsync-ui.mdc and the local design folder tillsync-design/ (gitignored, never commit it).
+- Finish each phase with: dart pub get at root, flutter analyze, flutter test in touched packages, npm run typecheck and npm test in server. Report what changed and anything left for me to do by hand.

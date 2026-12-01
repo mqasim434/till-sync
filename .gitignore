@@ -7,30 +7,49 @@ server/logs/
 server/*.log
 npm-debug.log*
 
-# Flutter
-client/.dart_tool/
-client/.flutter-plugins
-client/.flutter-plugins-dependencies
-client/.packages
-client/build/
-client/.idea/
-client/*.iml
-client/android/.gradle/
-client/android/local.properties
-client/ios/Pods/
-client/ios/.symlinks/
-client/macos/Flutter/ephemeral/
-client/linux/flutter/ephemeral/
-client/windows/flutter/ephemeral/
-client/.metadata
-client/tillsync-design
+# Design handoff (local only — Cursor reads from disk)
+tillsync-design/
+
+# Flutter workspace
+**/.dart_tool/
+**/.flutter-plugins
+**/.flutter-plugins-dependencies
+**/.packages
+**/build/
+**/.idea/
+**/*.iml
+**/.metadata
+
+# Apps / packages Android
+apps/**/android/.gradle/
+apps/**/android/local.properties
+packages/**/android/.gradle/
+packages/**/android/local.properties
+
+# Apps / packages iOS / desktop ephemeral
+apps/**/ios/Pods/
+apps/**/ios/.symlinks/
+apps/**/macos/Flutter/ephemeral/
+apps/**/linux/flutter/ephemeral/
+apps/**/windows/flutter/ephemeral/
+packages/**/ios/Pods/
+packages/**/ios/.symlinks/
+packages/**/macos/Flutter/ephemeral/
+packages/**/linux/flutter/ephemeral/
+packages/**/windows/flutter/ephemeral/
+
+# Leftover pre-workspace client tree
+client/
 
 # OS
 .DS_Store
 Thumbs.db
 *.swp
 
-# Env
+# Env / secrets
 .env
 .env.local
 server/.env
+*.pem
+*.license.json
+!tools/license/samples/**

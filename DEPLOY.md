@@ -45,28 +45,29 @@ Confirm:
 ### 2. Build the Windows admin app
 
 ```bash
-cd client
-flutter pub get
+dart pub get
+cd packages/tillsync_core
 dart run build_runner build
+cd ../../apps/admin
 flutter build windows --release
 ```
 
 Release folder:
 
-`client/build/windows/x64/runner/Release/`
+`apps/admin/build/windows/x64/runner/Release/`
 
-Contains `tillsync_client.exe` plus required DLLs and `data/`.
+Contains `tillsync_client.exe` (or the admin runner name) plus required DLLs and `data/`.
 
 ### 3. Build the waiter APK (optional)
 
 ```bash
-cd client
+cd apps/admin
 flutter build apk --release
 ```
 
 APK:
 
-`client/build/app/outputs/flutter-apk/app-release.apk`
+`apps/admin/build/app/outputs/flutter-apk/app-release.apk`
 
 ### 4. Assemble a deploy zip
 
