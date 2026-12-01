@@ -1,19 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../src/services/printService', () => ({
+vi.mock('../src/core/services/printService', () => ({
   printOrderReceipts: vi.fn(async () => true),
   printCustomerBill: vi.fn(async () => true),
 }));
 
 import { randomUUID } from 'node:crypto';
-import { diningTables, ingredients, orders, products } from '../src/db/db';
+import { diningTables, ingredients, orders, products } from '../src/core/db';
 import {
   applyOrderServiceCharge,
   cancelOrder,
   markOrderPaid,
   submitOrder,
   updateOrder,
-} from '../src/services/orderService';
+} from '../src/core/services/orderService';
 import {
   line,
   resetTransactionalData,

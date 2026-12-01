@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { attendance, employees } from '../src/db/db';
-import { employeeBody } from '../src/routes/staff';
+import { attendance, employees } from '../src/core/db';
+import { employeeBody } from '../src/modules/staff/routes';
 import { Limits } from '../src/validation/limits';
 import { resetTransactionalData } from './helpers/fixtures';
 

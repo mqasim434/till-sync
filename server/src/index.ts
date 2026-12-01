@@ -1,11 +1,11 @@
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import { registerRoutes } from './routes';
-import { registerErrorHandler } from './middleware/errorHandler';
-import { startWebSocketServer } from './ws/wsServer';
-import { startDiscovery, stopDiscovery } from './services/discoveryService';
-import { startBackupService } from './services/backupService';
-import { getDbPath, seedAdminIfEmpty, settings } from './db/db';
+import { registerErrorHandler } from './core/middleware/errorHandler';
+import { startWebSocketServer } from './core/ws/wsServer';
+import { startDiscovery, stopDiscovery } from './core/services/discoveryService';
+import { startBackupService } from './core/services/backupService';
+import { getDbPath, seedAdminIfEmpty, settings } from './core/db';
 import { API_VERSION } from './routes';
 
 const PORT = Number(process.env.PORT ?? 3000);

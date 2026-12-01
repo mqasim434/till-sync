@@ -1,19 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../src/services/printService', () => ({
+vi.mock('../src/core/services/printService', () => ({
   printOrderReceipts: vi.fn(async () => true),
   printCustomerBill: vi.fn(async () => true),
 }));
 
 import { randomUUID } from 'node:crypto';
-import { expenseCategories, expenses } from '../src/db/db';
-import { getPnlSummary } from '../src/services/analyticsService';
+import { expenseCategories, expenses } from '../src/core/db';
+import { getPnlSummary } from '../src/core/services/analyticsService';
 import {
   applyOrderServiceCharge,
   markOrderPaid,
   submitOrder,
-} from '../src/services/orderService';
-import { expenseCategoryNameBody, expenseUpsertBody } from '../src/routes/expenses';
+} from '../src/core/services/orderService';
+import { expenseCategoryNameBody, expenseUpsertBody } from '../src/modules/expenses/routes';
 import { Limits } from '../src/validation/limits';
 import {
   line,

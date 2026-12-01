@@ -1,18 +1,18 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { ingredientMovements, ingredients, products, recipes } from '../src/db/db';
+import { ingredientMovements, ingredients, products, recipes } from '../src/core/db';
 import {
   applyOrderLineStock,
   receiveIngredientStock,
   receiveProductStock,
   setIngredientStock,
   setProductStock,
-} from '../src/services/inventoryService';
+} from '../src/modules/inventory/service';
 import {
   ingredientBody,
   inventoryAdjustBody,
   inventorySetQtyBody,
-} from '../src/routes/inventory';
+} from '../src/modules/inventory/routes';
 import { Limits } from '../src/validation/limits';
 import {
   resetTransactionalData,

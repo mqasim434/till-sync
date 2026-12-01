@@ -8,7 +8,7 @@ import {
   products,
   recipes,
   users,
-} from '../../src/db/db';
+} from '../../src/core/db';
 
 /** Wipe transactional tables between tests (keeps schema). */
 export function resetTransactionalData(): void {

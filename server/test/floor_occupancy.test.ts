@@ -1,17 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../src/services/printService', () => ({
+vi.mock('../src/core/services/printService', () => ({
   printOrderReceipts: vi.fn(async () => true),
   printCustomerBill: vi.fn(async () => true),
 }));
 
 import { randomUUID } from 'node:crypto';
-import { diningTables, getFloorPlan, halls, orders } from '../src/db/db';
+import { diningTables, getFloorPlan, halls, orders } from '../src/core/db';
 import {
   applyOrderServiceCharge,
   cancelOrder,
   submitOrder,
-} from '../src/services/orderService';
+} from '../src/core/services/orderService';
 import {
   line,
   resetTransactionalData,
@@ -19,7 +19,7 @@ import {
   seedTrackedProduct,
   seedUser,
 } from './helpers/fixtures';
-import { hallBody, tableBody } from '../src/routes/floor';
+import { hallBody, tableBody } from '../src/modules/tables/routes';
 import { Limits } from '../src/validation/limits';
 
 describe('floor occupancy', () => {

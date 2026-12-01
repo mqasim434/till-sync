@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import bcrypt from 'bcrypt';
 import type { FastifyRequest } from 'fastify';
-import { users } from '../src/db/db';
-import { attachAuth, requireAdmin, requireAuth } from '../src/middleware/auth';
-import { HttpError } from '../src/middleware/errorHandler';
-import { authenticateUser } from '../src/services/authService';
-import { loginBody } from '../src/routes/auth';
-import { userCreateBody, userPatchBody } from '../src/routes/users';
+import { users } from '../src/core/db';
+import { attachAuth, requireAdmin, requireAuth } from '../src/core/middleware/auth';
+import { HttpError } from '../src/core/middleware/errorHandler';
+import { authenticateUser } from '../src/core/services/authService';
+import { loginBody } from '../src/core/routes/auth';
+import { userCreateBody, userPatchBody } from '../src/core/routes/users';
 import { Limits } from '../src/validation/limits';
 import { resetTransactionalData, seedUser } from './helpers/fixtures';
 

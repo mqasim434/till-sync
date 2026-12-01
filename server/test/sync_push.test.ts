@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { processSyncPush } from '../src/services/syncPush';
+import { processSyncPush } from '../src/core/services/syncPush';
 import {
   line,
   resetTransactionalData,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { settings } from '../src/db/db';
-import { settingsPatchBody } from '../src/routes/settings';
+import { settings } from '../src/core/db';
+import { settingsPatchBody } from '../src/core/routes/settings';
 import { Limits } from '../src/validation/limits';
 
 describe('settings.set / get', () => {

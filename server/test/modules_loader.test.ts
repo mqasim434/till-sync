@@ -1,0 +1,62 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import Fastify from 'fastify';
+import { registerRoutes } from '../src/routes';
+import { resolveEnabledModules, setEnabledModules } from '../src/core/modules';
+
+describe('module loader', () => {
+  afterEach(() => {
+    delete process.env.TILLSYNC_MODULES;
+    setEnabledModules(resolveEnabledModules());
+  });
+
+  it('resolves core,waiter without optional modules', () => {
+    const enabled = resolveEnabledModules('core,waiter');
+    expect(enabled).toContain('core');
+    expect(enabled).toContain('waiter');
+    expect(enabled).not.toContain('tables');
+    expect(enabled).not.toContain('inventory');
+    expect(enabled).not.toContain('staff');
+    expect(enabled).not.toContain('expenses');
+    expect(enabled).not.toContain('reports');
+  });
+
+  it('returns 404 for disabled module routes and keeps orders', async () => {
+    process.env.TILLSYNC_MODULES = 'core,waiter';
+    setEnabledModules(resolveEnabledModules());
+
+    const app = Fastify();
+    await registerRoutes(app);
+    await app.ready();
+
+    const floor = await app.inject({ method: 'GET', url: '/api/floor' });
+    expect(floor.statusCode).toBe(404);
+
+    const inventory = await app.inject({ method: 'GET', url: '/api/ingredients' });
+    expect(inventory.statusCode).toBe(404);
+
+    const staff = await app.inject({ method: 'GET', url: '/api/employees' });
+    expect(staff.statusCode).toBe(404);
+
+    const expenses = await app.inject({ method: 'GET', url: '/api/expenses' });
+    expect(expenses.statusCode).toBe(404);
+
+    const summary = await app.inject({ method: 'GET', url: '/api/analytics/summary' });
+    expect(summary.statusCode).toBe(404);
+
+    // Daily report stays in core (auth may 401/403, but route exists — not 404).
+    const daily = await app.inject({ method: 'GET', url: '/api/analytics/daily-report' });
+    expect(daily.statusCode).not.toBe(404);
+
+    const orders = await app.inject({ method: 'GET', url: '/api/orders?from=2020-01-01&to=2099-01-01' });
+    expect(orders.statusCode).not.toBe(404);
+
+    const health = await app.inject({ method: 'GET', url: '/api/health' });
+    expect(health.statusCode).toBe(200);
+    const body = health.json() as { api_version: number; features: string[]; modules: string[] };
+    expect(body.api_version).toBe(7);
+    expect(body.modules).toEqual(expect.arrayContaining(['core', 'waiter']));
+    expect(body.features).toEqual(expect.arrayContaining(['core', 'waiter', 'mark-paid']));
+
+    await app.close();
+  });
+});

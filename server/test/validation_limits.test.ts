@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { Limits } from '../src/validation/limits';
-import { loginBody } from '../src/routes/auth';
-import { categoryNameBody } from '../src/routes/categories';
-import { hallBody, tableBody } from '../src/routes/floor';
-import { ingredientBody, inventoryAdjustBody } from '../src/routes/inventory';
-import { orderSubmitBody, orderUpdateBody } from '../src/routes/orders';
-import { productUpsertBody } from '../src/routes/products';
-import { settingsPatchBody } from '../src/routes/settings';
-import { employeeBody } from '../src/routes/staff';
-import { userCreateBody } from '../src/routes/users';
+import { loginBody } from '../src/core/routes/auth';
+import { categoryNameBody } from '../src/core/routes/categories';
+import { hallBody, tableBody } from '../src/modules/tables/routes';
+import { ingredientBody, inventoryAdjustBody } from '../src/modules/inventory/routes';
+import { orderSubmitBody, orderUpdateBody } from '../src/core/routes/orders';
+import { productUpsertBody } from '../src/core/routes/products';
+import { settingsPatchBody } from '../src/core/routes/settings';
+import { employeeBody } from '../src/modules/staff/routes';
+import { userCreateBody } from '../src/core/routes/users';
 
 function assertAcceptsAtMax(schema: z.ZodTypeAny, value: unknown, label: string) {
   const result = schema.safeParse(value);
