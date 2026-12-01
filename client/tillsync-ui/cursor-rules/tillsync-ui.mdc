@@ -1,0 +1,19 @@
+---
+description: TillSync UI rules. Apply when creating or editing any Flutter UI in client/lib.
+globs: client/lib/**/*.dart
+alwaysApply: false
+---
+
+# TillSync UI rules
+
+- The design source of truth is `design/tillsync-ui/`. Read `design/tillsync-ui/DESIGN_SPEC.md` before UI work.
+- For any screen, open its PNG in `design/tillsync-ui/screens/<app>/` to see it, and its HTML twin for exact values (sizes, paddings, colours, text). Match the PNG.
+- Use only tokens from `lib/theme/tillsync_tokens.dart`. Never hardcode colours, font sizes or radii in screens.
+- Build screens only from the widget kit in `lib/presentation/shared_widgets/ui/`. If a needed widget is missing, add it to the kit first, then use it.
+- Fonts are bundled assets (Inter, Space Grotesk). Never use google_fonts or network fonts. The app must work offline.
+- Flat style: no gradients, no drop shadows, no elevation. Frosted panels only on the wallpaper (`GlassPanel`).
+- Text never wraps inside pills, buttons or table cells. Use a second 12 px line for secondary info.
+- Do not change business logic, providers, API calls or database code while restyling. UI changes only, unless the prompt says otherwise.
+- Keep every existing feature and action on a screen, even if the design shows fewer. If an existing feature has no place in the design, put it where it fits best and mention it in your summary.
+- Sample data in the designs (names, prices) is placeholder. Wire real data from existing providers.
+- One screen per change. After each screen, run `flutter analyze` and fix issues.

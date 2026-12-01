@@ -2,14 +2,17 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+import 'package:lucide_icons/lucide_icons.dart';
 
 import '../../device.dart';
 import '../../domain/models/models.dart';
 import '../../domain/pin_auth.dart';
 import '../../domain/validation_limits.dart';
 import '../../providers.dart';
-import '../../ui/theme/app_colors.dart';
-import '../shared_widgets/app_logo.dart';
+import '../../theme/tillsync_tokens.dart';
+import '../shared_widgets/ui/glass_panel.dart';
+import '../shared_widgets/ui/till_wallpaper.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -24,12 +27,26 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   String? _error;
   bool _busy = false;
   String? _venueName;
+  List<StaffUser> _staff = const [];
+  String? _selectedUserId;
+
+  static const _avatarPalette = [
+    (Color(0xFFF2A541), Color(0xFF2A1A00)),
+    (Color(0xFF5B8DEF), Color(0xFF0B1F44)),
+    (Color(0xFF7ED3B2), Color(0xFF0B2E22)),
+    (Color(0xFFE58AA8), Color(0xFF3D0D1E)),
+    (Color(0xFFC4B5FD), Color(0xFF2E1065)),
+    (Color(0xFFFCD34D), Color(0xFF451A03)),
+  ];
 
   @override
   void initState() {
     super.initState();
     _name = TextEditingController();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _loadVenue());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadVenue();
+      _loadStaff();
+    });
   }
 
   @override
@@ -47,6 +64,35 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       if (!mounted) return;
       setState(() => _venueName = settings.restaurantName);
     } catch (_) {}
+  }
+
+  Future<void> _loadStaff() async {
+    try {
+      final all = await ref.read(localDbProvider).listUsers();
+      final filtered = all.where((u) {
+        if (!u.active) return false;
+        return roleAllowedOnDevice(
+          isWaiterDevice: isWaiterDevice,
+          isAdmin: u.role == UserRole.admin,
+        );
+      }).toList();
+      if (!mounted) return;
+      setState(() {
+        _staff = filtered;
+        if (_selectedUserId == null && filtered.isNotEmpty) {
+          _selectUser(filtered.first);
+        }
+      });
+    } catch (_) {}
+  }
+
+  void _selectUser(StaffUser user) {
+    setState(() {
+      _selectedUserId = user.id;
+      _name.text = user.name;
+      _pin = '';
+      _error = null;
+    });
   }
 
   Future<void> _startSession({
@@ -172,6 +218,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       _pin += d;
       _error = null;
     });
+    if (_pin.length >= ValidationLimits.pinMin &&
+        _pin.length == ValidationLimits.pinMin) {
+      // Keep explicit submit via arrow; no auto-login (same as before).
+    }
   }
 
   @override
@@ -179,422 +229,340 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final session = ref.watch(sessionProvider);
     final hostLabel = session.hostBaseUrl?.replaceFirst(RegExp(r'^https?://'), '') ?? 'host';
     final venue = (_venueName?.trim().isNotEmpty == true) ? _venueName!.trim() : 'TillSync';
+    final now = DateTime.now();
+    final clock = DateFormat('H:mm').format(now);
+    final dateLabel = DateFormat('EEEE, d MMMM').format(now);
+    final selectedName = _name.text.trim().isEmpty ? 'staff' : _name.text.trim();
 
     return Scaffold(
-      backgroundColor: AppColors.background,
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final wide = constraints.maxWidth >= 860;
-          final form = _SignInForm(
-            name: _name,
-            pin: _pin,
-            error: _error,
-            busy: _busy,
-            onDigit: _digit,
-            onClear: () => setState(() {
-              _pin = '';
-              _error = null;
-            }),
-            onBack: () {
-              if (_pin.isEmpty) return;
-              setState(() => _pin = _pin.substring(0, _pin.length - 1));
-            },
-            onSubmit: _submit,
-          );
-
-          if (!wide) {
-            return SafeArea(
-              child: Center(
+      body: TillWallpaper(
+        child: SafeArea(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 20),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 28,
+                      height: 28,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: TsColors.accent,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        'T',
+                        style: TsText.h3.copyWith(color: TsColors.onAccent, fontSize: 14),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text('TillSync', style: TsText.h3.copyWith(color: Colors.white, fontSize: 16)),
+                    const Spacer(),
+                    _TopPill(label: 'Host online · $hostLabel', onTap: () {
+                      ref.read(sessionProvider.notifier).clearHost();
+                    }),
+                    const SizedBox(width: 10),
+                    const _TopPill(label: 'Printer ready'),
+                  ],
+                ),
+              ),
+              Expanded(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(24),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 380),
-                    child: Column(
-                      children: [
-                        _HostStatus(
-                          hostLabel: hostLabel,
-                          onChangeHost: () => ref.read(sessionProvider.notifier).clearHost(),
-                          compact: true,
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: Column(
+                    children: [
+                      const SizedBox(height: 24),
+                      Text(clock, style: TsText.clock),
+                      const SizedBox(height: 10),
+                      Text(
+                        dateLabel,
+                        style: TsText.body.copyWith(fontSize: 18, color: TsColors.glassText2),
+                      ),
+                      const SizedBox(height: 40),
+                      GlassPanel(
+                        borderRadius: BorderRadius.circular(28),
+                        padding: const EdgeInsets.all(28),
+                        child: SizedBox(
+                          width: 380,
+                          child: Column(
+                            children: [
+                              if (_staff.isNotEmpty)
+                                Wrap(
+                                  spacing: 14,
+                                  runSpacing: 12,
+                                  alignment: WrapAlignment.center,
+                                  children: [
+                                    for (var i = 0; i < _staff.length; i++)
+                                      _StaffAvatar(
+                                        user: _staff[i],
+                                        selected: _staff[i].id == _selectedUserId,
+                                        colors: _avatarPalette[i % _avatarPalette.length],
+                                        onTap: () => _selectUser(_staff[i]),
+                                      ),
+                                  ],
+                                )
+                              else
+                                TextField(
+                                  controller: _name,
+                                  maxLength: ValidationLimits.userName,
+                                  textCapitalization: TextCapitalization.words,
+                                  style: TsText.body.copyWith(color: Colors.white),
+                                  cursorColor: TsColors.accent,
+                                  decoration: InputDecoration(
+                                    hintText: isWaiterDevice ? 'Waiter name' : 'Admin name',
+                                    hintStyle: TsText.body.copyWith(color: TsColors.glassText2),
+                                    counterText: '',
+                                    filled: true,
+                                    fillColor: const Color(0x14FFFFFF),
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(TsRadius.input),
+                                      borderSide: const BorderSide(color: TsColors.glassBorder),
+                                    ),
+                                    enabledBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(TsRadius.input),
+                                      borderSide: const BorderSide(color: TsColors.glassBorder),
+                                    ),
+                                    focusedBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(TsRadius.input),
+                                      borderSide: const BorderSide(color: TsColors.accent),
+                                    ),
+                                  ),
+                                ),
+                              const SizedBox(height: 18),
+                              Text(
+                                'Enter PIN for $selectedName',
+                                style: TsText.body.copyWith(color: TsColors.glassText2),
+                              ),
+                              const SizedBox(height: 14),
+                              _PinDots(pin: _pin),
+                              const SizedBox(height: 18),
+                              _LockKeypad(
+                                busy: _busy,
+                                onDigit: _digit,
+                                onClear: () => setState(() {
+                                  _pin = '';
+                                  _error = null;
+                                }),
+                                onSubmit: _submit,
+                              ),
+                              if (_error != null) ...[
+                                const SizedBox(height: 12),
+                                Text(
+                                  _error!,
+                                  textAlign: TextAlign.center,
+                                  style: TsText.caption.copyWith(color: const Color(0xFFF8D9D2)),
+                                ),
+                              ],
+                            ],
+                          ),
                         ),
-                        const SizedBox(height: 24),
-                        form,
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            );
-          }
-
-          return Row(
-            children: [
-              Expanded(
-                flex: 5,
-                child: _LoginAside(
-                  venueName: venue,
-                  hostLabel: hostLabel,
-                  onChangeHost: () => ref.read(sessionProvider.notifier).clearHost(),
-                ),
-              ),
-              Expanded(
-                flex: 6,
-                child: Center(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 380),
-                      child: form,
-                    ),
+                      ),
+                      const SizedBox(height: 28),
+                      Text(
+                        '$venue · ${isWaiterDevice ? 'Waiter tablet' : 'Counter PC'}',
+                        style: TsText.caption.copyWith(color: TsColors.glassText2),
+                      ),
+                      const SizedBox(height: 24),
+                    ],
                   ),
                 ),
               ),
             ],
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _LoginAside extends StatelessWidget {
-  const _LoginAside({
-    required this.venueName,
-    required this.hostLabel,
-    required this.onChangeHost,
-  });
-
-  final String venueName;
-  final String hostLabel;
-  final VoidCallback onChangeHost;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      color: AppColors.ink,
-      padding: const EdgeInsets.all(48),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Row(
-            children: [
-              _TBadge(size: 28, fontSize: 13),
-              SizedBox(width: 10),
-              Text(
-                'TillSync',
-                style: TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.surface,
-                ),
-              ),
-            ],
           ),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const AppLogo.hero(heroTag: 'app-logo'),
-                const SizedBox(height: 20),
-                Text(
-                  venueName,
-                  style: const TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 36,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.72,
-                    color: AppColors.surface,
-                    height: 1.15,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  isWaiterDevice
-                      ? 'Waiter tablet. Place orders offline — they sync when the host is back.'
-                      : 'Counter terminal. Orders, bills and sales stay on this network, even without internet.',
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 15,
-                    color: AppColors.surface.withValues(alpha: 0.72),
-                    height: 1.4,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          _HostStatus(hostLabel: hostLabel, onChangeHost: onChangeHost, dark: true),
-        ],
-      ),
-    );
-  }
-}
-
-class _HostStatus extends StatelessWidget {
-  const _HostStatus({
-    required this.hostLabel,
-    required this.onChangeHost,
-    this.dark = false,
-    this.compact = false,
-  });
-
-  final String hostLabel;
-  final VoidCallback onChangeHost;
-  final bool dark;
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    final muted = dark ? AppColors.surface.withValues(alpha: 0.72) : AppColors.textSubtle;
-    return Container(
-      padding: EdgeInsets.only(top: dark ? 18 : 0),
-      decoration: dark
-          ? BoxDecoration(
-              border: Border(top: BorderSide(color: AppColors.surface.withValues(alpha: 0.12))),
-            )
-          : null,
-      child: Row(
-        children: [
-          const Icon(Icons.circle, size: 8, color: AppColors.success),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              compact ? 'Host $hostLabel' : 'Connected to host $hostLabel',
-              style: TextStyle(fontFamily: 'Inter', fontSize: 13, color: muted),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          TextButton(
-            onPressed: onChangeHost,
-            style: TextButton.styleFrom(
-              foregroundColor: dark ? AppColors.warning : AppColors.primary,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-            ),
-            child: const Text(
-              'Change host',
-              style: TextStyle(fontFamily: 'Inter', fontSize: 13, fontWeight: FontWeight.w600),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TBadge extends StatelessWidget {
-  const _TBadge({required this.size, required this.fontSize});
-
-  final double size;
-  final double fontSize;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: AppColors.primary,
-        borderRadius: BorderRadius.circular(size * 0.28),
-      ),
-      child: Text(
-        'T',
-        style: TextStyle(
-          fontFamily: 'Inter',
-          fontSize: fontSize,
-          fontWeight: FontWeight.w700,
-          color: AppColors.surface,
         ),
       ),
     );
   }
 }
 
-class _SignInForm extends StatelessWidget {
-  const _SignInForm({
-    required this.name,
-    required this.pin,
-    required this.error,
+class _TopPill extends StatelessWidget {
+  const _TopPill({required this.label, this.onTap});
+
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final child = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: const Color(0x1FFFFFFF),
+        borderRadius: BorderRadius.circular(TsRadius.chip),
+        border: Border.all(color: TsColors.glassBorder),
+      ),
+      child: Text(label, style: TsText.label.copyWith(color: Colors.white)),
+    );
+    if (onTap == null) return child;
+    return InkWell(onTap: onTap, borderRadius: BorderRadius.circular(TsRadius.chip), child: child);
+  }
+}
+
+class _StaffAvatar extends StatelessWidget {
+  const _StaffAvatar({
+    required this.user,
+    required this.selected,
+    required this.colors,
+    required this.onTap,
+  });
+
+  final StaffUser user;
+  final bool selected;
+  final (Color, Color) colors;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final initial = user.name.trim().isEmpty ? '?' : user.name.trim().characters.first.toUpperCase();
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(40),
+      child: Column(
+        children: [
+          Container(
+            width: 56,
+            height: 56,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: colors.$1,
+              border: selected ? Border.all(color: Colors.white, width: 3) : null,
+            ),
+            child: Text(
+              initial,
+              style: TsText.h2.copyWith(color: colors.$2, fontSize: 20),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            user.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TsText.label.copyWith(
+              color: selected ? Colors.white : TsColors.glassText2,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PinDots extends StatelessWidget {
+  const _PinDots({required this.pin});
+
+  final String pin;
+
+  @override
+  Widget build(BuildContext context) {
+    final count = pin.length < ValidationLimits.pinMin
+        ? ValidationLimits.pinMin
+        : pin.length.clamp(ValidationLimits.pinMin, ValidationLimits.pinMax);
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: List.generate(count, (i) {
+        final filled = i < pin.length;
+        return Container(
+          width: 14,
+          height: 14,
+          margin: const EdgeInsets.symmetric(horizontal: 7),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: filled ? Colors.white : Colors.transparent,
+            border: filled ? null : Border.all(color: const Color(0x99FFFFFF), width: 2),
+          ),
+        );
+      }),
+    );
+  }
+}
+
+class _LockKeypad extends StatelessWidget {
+  const _LockKeypad({
     required this.busy,
     required this.onDigit,
     required this.onClear,
-    required this.onBack,
     required this.onSubmit,
   });
 
-  final TextEditingController name;
-  final String pin;
-  final String? error;
   final bool busy;
   final ValueChanged<String> onDigit;
   final VoidCallback onClear;
-  final VoidCallback onBack;
   final VoidCallback onSubmit;
 
   @override
   Widget build(BuildContext context) {
-    final dotCount = pin.length < ValidationLimits.pinMin
-        ? ValidationLimits.pinMin
-        : pin.length.clamp(ValidationLimits.pinMin, ValidationLimits.pinMax);
+    Widget key(String label, {VoidCallback? onTap, bool accent = false}) {
+      return Material(
+        color: accent ? TsColors.accent : const Color(0x14FFFFFF),
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          onTap: busy
+              ? null
+              : () {
+                  HapticFeedback.selectionClick();
+                  onTap?.call();
+                },
+          borderRadius: BorderRadius.circular(14),
+          child: Container(
+            width: 72,
+            height: 56,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: accent ? null : Border.all(color: TsColors.glassBorder),
+            ),
+            child: accent
+                ? (busy
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: TsColors.onAccent),
+                      )
+                    : const Icon(LucideIcons.arrowRight, color: TsColors.onAccent, size: 24))
+                : Text(
+                    label,
+                    style: TextStyle(
+                      fontFamily: TsText.spaceGrotesk,
+                      fontSize: label == 'Clear' ? 14 : 22,
+                      fontWeight: FontWeight.w500,
+                      color: Colors.white,
+                    ),
+                  ),
+          ),
+        ),
+      );
+    }
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text(
-          'Sign in',
-          style: TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 26,
-            fontWeight: FontWeight.w700,
-            color: AppColors.text,
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          isWaiterDevice
-              ? 'Enter your waiter name and PIN.'
-              : 'Enter your admin name and PIN.',
-          style: const TextStyle(fontFamily: 'Inter', fontSize: 14, color: AppColors.textSubtle),
-        ),
-        const SizedBox(height: 22),
-        TextField(
-          controller: name,
-          textInputAction: TextInputAction.next,
-          maxLength: ValidationLimits.userName,
-          textCapitalization: TextCapitalization.words,
-          decoration: InputDecoration(
-            labelText: isWaiterDevice ? 'Waiter name' : 'Admin name',
-            counterText: '',
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: AppColors.borderStrong),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: AppColors.primary, width: 2),
+        for (final row in [
+          ['1', '2', '3'],
+          ['4', '5', '6'],
+          ['7', '8', '9'],
+        ])
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                for (var i = 0; i < row.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 10),
+                  key(row[i], onTap: () => onDigit(row[i])),
+                ],
+              ],
             ),
           ),
-          style: const TextStyle(fontFamily: 'Inter'),
-        ),
-        const SizedBox(height: 18),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
-          children: List.generate(dotCount, (i) {
-            final filled = i < pin.length;
-            return Container(
-              width: 16,
-              height: 16,
-              margin: const EdgeInsets.symmetric(horizontal: 7),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: filled ? AppColors.text : Colors.transparent,
-                border: filled ? null : Border.all(color: AppColors.borderStrong, width: 2),
-              ),
-            );
-          }),
+          children: [
+            key('Clear', onTap: onClear),
+            const SizedBox(width: 10),
+            key('0', onTap: () => onDigit('0')),
+            const SizedBox(width: 10),
+            key('', onTap: onSubmit, accent: true),
+          ],
         ),
-        const SizedBox(height: 18),
-        _Keypad(onDigit: onDigit, onBack: onBack, onClear: onClear),
-        if (error != null) ...[
-          const SizedBox(height: 12),
-          Text(
-            error!,
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontFamily: 'Inter', color: AppColors.danger),
-          ),
-        ],
-        const SizedBox(height: 16),
-        FilledButton(
-          onPressed: busy ? null : onSubmit,
-          style: FilledButton.styleFrom(
-            minimumSize: const Size(0, 52),
-            backgroundColor: AppColors.primary,
-            foregroundColor: AppColors.surface,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          ),
-          child: busy
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                )
-              : const Text(
-                  'Sign in',
-                  style: TextStyle(fontFamily: 'Inter', fontSize: 15, fontWeight: FontWeight.w700),
-                ),
-        ),
-        const SizedBox(height: 12),
-        Text(
-          isWaiterDevice
-              ? 'Waiter sign-in only on this device. PIN is ${ValidationLimits.pinMin}–${ValidationLimits.pinMax} digits.'
-              : 'Admin sign-in only on this PC. PIN is ${ValidationLimits.pinMin}–${ValidationLimits.pinMax} digits.',
-          textAlign: TextAlign.center,
-          style: const TextStyle(fontFamily: 'Inter', fontSize: 12, color: AppColors.textSubtle),
-        ),
-      ],
-    );
-  }
-}
-
-class _Keypad extends StatelessWidget {
-  const _Keypad({
-    required this.onDigit,
-    required this.onBack,
-    required this.onClear,
-  });
-
-  final ValueChanged<String> onDigit;
-  final VoidCallback onBack;
-  final VoidCallback onClear;
-
-  @override
-  Widget build(BuildContext context) {
-    final keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'Clear', '0', '⌫'];
-    return GridView.count(
-      crossAxisCount: 3,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: 10,
-      crossAxisSpacing: 10,
-      childAspectRatio: 1.55,
-      children: [
-        for (final key in keys)
-          Material(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(14),
-            child: InkWell(
-              onTap: () {
-                HapticFeedback.selectionClick();
-                if (key == 'Clear') {
-                  onClear();
-                } else if (key == '⌫') {
-                  onBack();
-                } else {
-                  onDigit(key);
-                }
-              },
-              borderRadius: BorderRadius.circular(14),
-              child: Container(
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: key == '⌫'
-                    ? const Icon(Icons.backspace_outlined, size: 22, color: AppColors.textMuted)
-                    : Text(
-                        key,
-                        style: TextStyle(
-                          fontFamily: 'Inter',
-                          fontSize: key == 'Clear' ? 14 : 24,
-                          fontWeight: FontWeight.w600,
-                          color: key == 'Clear' ? AppColors.textMuted : AppColors.text,
-                        ),
-                      ),
-              ),
-            ),
-          ),
       ],
     );
   }

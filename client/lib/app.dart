@@ -10,8 +10,8 @@ import 'presentation/auth/login_screen.dart';
 import 'presentation/auth/waiter_on_desktop_screen.dart';
 import 'presentation/waiter/waiter_shell.dart';
 import 'providers.dart';
-import 'ui/theme/app_colors.dart';
-import 'ui/theme/app_theme.dart' as ui_theme;
+import 'theme/app_theme.dart';
+import 'theme/tillsync_tokens.dart';
 
 class TillSyncApp extends ConsumerWidget {
   const TillSyncApp({super.key});
@@ -29,25 +29,26 @@ class TillSyncApp extends ConsumerWidget {
     } else if (session.role == UserRole.admin) {
       home = isWaiterDevice ? const AdminOnTabletScreen() : const AdminShell();
     } else {
-      // Temporary: waiters only on phone/tablet.
-      home = isWaiterDevice ? const WaiterShell() : const WaiterOnDesktopScreen();
+      home = isWaiterDevice
+          ? const WaiterShell()
+          : const WaiterOnDesktopScreen();
     }
 
     return MaterialApp(
       title: 'TillSync',
       debugShowCheckedModeBanner: false,
-      theme: ui_theme.AppTheme.light(),
+      theme: AppTheme.light(),
       builder: (context, child) {
         ErrorWidget.builder = (details) {
           return Material(
-            color: AppColors.background,
+            color: TsColors.surface,
             child: Center(
               child: Padding(
                 padding: const EdgeInsets.all(24),
                 child: Text(
                   'Something went wrong.\n${details.exceptionAsString()}',
                   textAlign: TextAlign.center,
-                  style: const TextStyle(color: AppColors.danger),
+                  style: const TextStyle(color: TsColors.danger),
                 ),
               ),
             ),

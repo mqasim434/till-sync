@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:window_manager/window_manager.dart';
 
 import 'app.dart';
 import 'data/host/host_process.dart';
@@ -21,6 +23,27 @@ Future<void> main() async {
     debugPrint('[TillSync] Uncaught async error: $error\n$stack');
     return true; // keep the UI process alive
   };
+
+  if (!kIsWeb && Platform.isWindows) {
+    try {
+      await windowManager.ensureInitialized();
+      const options = WindowOptions(
+        fullScreen: true,
+        titleBarStyle: TitleBarStyle.hidden,
+        backgroundColor: Colors.transparent,
+        skipTaskbar: false,
+      );
+      await windowManager.waitUntilReadyToShow(options, () async {
+        await windowManager.setTitleBarStyle(TitleBarStyle.hidden);
+        await windowManager.setFullScreen(true);
+        await windowManager.show();
+        await windowManager.focus();
+      });
+    } catch (e, st) {
+      // Native plugins only load after a full stop/rebuild — don't block app start.
+      debugPrint('[TillSync] window_manager unavailable (full restart needed): $e\n$st');
+    }
+  }
 
   final prefs = await AppPrefs.init();
   final db = LocalDb();

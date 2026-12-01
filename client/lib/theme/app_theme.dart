@@ -1,97 +1,222 @@
 import 'package:flutter/material.dart';
 
+import 'tillsync_tokens.dart';
+
+/// Temporary aliases for a few non-screen widgets still importing this file.
+/// Prefer [TsColors] for new UI work.
 class TillColors {
-  static const sidebar = Color(0xFF131B2E);
-  static const sidebarMuted = Color(0xFF7C839B);
-  static const primary = Color(0xFF0051D5);
-  static const primaryBright = Color(0xFF316BF3);
-  static const primarySoft = Color(0xFF2563EB);
-  static const canvas = Color(0xFFF7F9FB);
-  static const surface = Color(0xFFFFFFFF);
-  static const headerFill = Color(0xFFF2F4F6);
-  static const line = Color(0x80C6C6CD);
-  static const text = Color(0xFF191C1E);
-  static const muted = Color(0xFF45464D);
-  static const success = Color(0xFF10B981);
-  static const successSoft = Color(0xFFD1FAE5);
-  static const danger = Color(0xFFEF4444);
-  static const dangerSoft = Color(0xFFFEE2E2);
-  static const amber = Color(0xFFB45309);
-  static const ink = Color(0xFF191C1E);
+  static const sidebar = TsColors.wallBase;
+  static const sidebarMuted = TsColors.textMuted;
+  static const primary = TsColors.accent;
+  static const primaryBright = TsColors.accent;
+  static const primarySoft = TsColors.accent;
+  static const canvas = TsColors.surface;
+  static const surface = TsColors.surfaceRaised;
+  static const headerFill = TsColors.titleBar;
+  static const line = TsColors.border;
+  static const text = TsColors.textPrimary;
+  static const muted = TsColors.textMuted;
+  static const success = Color(0xFF165236);
+  static const successSoft = Color(0xFFDDEFE4);
+  static const danger = TsColors.danger;
+  static const dangerSoft = Color(0xFFF8D9D2);
+  static const amber = Color(0xFF7A4300);
+  static const ink = TsColors.textPrimary;
 }
 
 class AppTheme {
-  static ThemeData light() {
-    final textTheme = ThemeData.light().textTheme;
-    const scheme = ColorScheme.light(
-      primary: TillColors.primary,
-      onPrimary: Colors.white,
-      secondary: TillColors.sidebar,
+  static const fontFamily = TsText.inter;
+
+  /// Flat Material theme from design tokens.
+  /// [accent] overrides the default brand colour (settings / license later).
+  static ThemeData light({Color? accent}) {
+    final brand = accent ?? TsColors.accent;
+    final onBrand = TsColors.onAccent;
+
+    final scheme = ColorScheme.light(
+      primary: brand,
+      onPrimary: onBrand,
+      secondary: TsColors.wallBase,
       onSecondary: Colors.white,
-      surface: TillColors.surface,
-      onSurface: TillColors.text,
-      error: TillColors.danger,
+      surface: TsColors.surfaceRaised,
+      onSurface: TsColors.textPrimary,
+      error: TsColors.danger,
       onError: Colors.white,
+      outline: TsColors.borderInput,
     );
 
-    final base = ThemeData(
+    final textTheme = TextTheme(
+      displayLarge: TsText.display.copyWith(color: TsColors.textPrimary),
+      displayMedium: TsText.h1Kpi,
+      displaySmall: TsText.h1,
+      headlineLarge: TsText.h1,
+      headlineMedium: TsText.h2Large,
+      headlineSmall: TsText.h2,
+      titleLarge: TsText.h3Large,
+      titleMedium: TsText.h3,
+      titleSmall: TsText.bodyStrong,
+      bodyLarge: TsText.body.copyWith(fontSize: 15),
+      bodyMedium: TsText.body,
+      bodySmall: TsText.caption,
+      labelLarge: TsText.bodyStrong,
+      labelMedium: TsText.label,
+      labelSmall: TsText.captionStrong,
+    );
+
+    final inputBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(TsRadius.input),
+      borderSide: const BorderSide(color: TsColors.borderInput),
+    );
+
+    return ThemeData(
       useMaterial3: true,
+      brightness: Brightness.light,
+      fontFamily: fontFamily,
       colorScheme: scheme,
-      scaffoldBackgroundColor: TillColors.canvas,
+      scaffoldBackgroundColor: TsColors.surface,
+      canvasColor: TsColors.surface,
       visualDensity: VisualDensity.standard,
-      textTheme: textTheme.apply(bodyColor: TillColors.text, displayColor: TillColors.text),
-    );
-
-    return base.copyWith(
+      textTheme: textTheme,
+      primaryTextTheme: textTheme,
       appBarTheme: const AppBarTheme(
-        backgroundColor: TillColors.canvas,
-        foregroundColor: TillColors.text,
+        backgroundColor: TsColors.surface,
+        foregroundColor: TsColors.textPrimary,
         elevation: 0,
         scrolledUnderElevation: 0,
+        shadowColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
       ),
       cardTheme: CardThemeData(
-        color: TillColors.surface,
+        color: TsColors.surfaceRaised,
         elevation: 0,
+        shadowColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8),
-          side: const BorderSide(color: Color(0x80C6C6CD)),
+          borderRadius: BorderRadius.circular(TsRadius.card),
+          side: const BorderSide(color: TsColors.borderCard),
         ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: TsColors.surfaceRaised,
+        elevation: 0,
+        shadowColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(TsRadius.card),
+        ),
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: TsColors.surfaceRaised,
+        elevation: 0,
+        shadowColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+      ),
+      dividerTheme: const DividerThemeData(
+        color: TsColors.divider,
+        thickness: 1,
+        space: 1,
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: TillColors.surface,
-        hintStyle: const TextStyle(color: TillColors.muted),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
-          borderSide: const BorderSide(color: Color(0x80C6C6CD)),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
-          borderSide: const BorderSide(color: Color(0x80C6C6CD)),
-        ),
+        fillColor: TsColors.surfaceRaised,
+        hintStyle: TsText.caption,
+        labelStyle: TsText.label,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        border: inputBorder,
+        enabledBorder: inputBorder,
+        disabledBorder: inputBorder,
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
-          borderSide: const BorderSide(color: TillColors.primary, width: 1.6),
+          borderRadius: BorderRadius.circular(TsRadius.input),
+          borderSide: BorderSide(color: brand, width: 1.5),
         ),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(TsRadius.input),
+          borderSide: const BorderSide(color: TsColors.danger),
+        ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: TillColors.primary,
-          foregroundColor: Colors.white,
-          minimumSize: const Size(48, 44),
-          textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12, letterSpacing: 0.6),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+          backgroundColor: brand,
+          foregroundColor: onBrand,
+          disabledBackgroundColor: TsColors.segmentBg,
+          disabledForegroundColor: TsColors.textMuted,
+          elevation: 0,
+          shadowColor: Colors.transparent,
+          minimumSize: const Size(48, TsSize.buttonHeight),
+          textStyle: TsText.bodyStrong,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(TsRadius.button),
+          ),
+        ),
+      ),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: brand,
+          foregroundColor: onBrand,
+          elevation: 0,
+          shadowColor: Colors.transparent,
+          minimumSize: const Size(48, TsSize.buttonHeight),
+          textStyle: TsText.bodyStrong,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(TsRadius.button),
+          ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: TillColors.primary,
-          side: const BorderSide(color: Color(0x80C6C6CD)),
-          minimumSize: const Size(48, 44),
-          textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12, letterSpacing: 0.6),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+          foregroundColor: TsColors.textPrimary,
+          side: const BorderSide(color: TsColors.borderInput),
+          elevation: 0,
+          shadowColor: Colors.transparent,
+          minimumSize: const Size(48, TsSize.buttonHeight),
+          textStyle: TsText.bodyStrong,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(TsRadius.button),
+          ),
         ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: TsColors.textBody,
+          textStyle: TsText.bodyStrong,
+        ),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: TsColors.surfaceRaised,
+        selectedColor: TsColors.textPrimary,
+        disabledColor: TsColors.segmentBg,
+        secondarySelectedColor: TsColors.textPrimary,
+        labelStyle: TsText.label,
+        secondaryLabelStyle: TsText.label.copyWith(color: Colors.white),
+        padding: const EdgeInsets.symmetric(
+          horizontal: TsSize.chipPadH,
+          vertical: TsSize.chipPadV,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(TsRadius.chip),
+          side: const BorderSide(color: TsColors.border),
+        ),
+        side: const BorderSide(color: TsColors.border),
+        elevation: 0,
+        pressElevation: 0,
+      ),
+      checkboxTheme: CheckboxThemeData(
+        fillColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return brand;
+          return TsColors.surfaceRaised;
+        }),
+        checkColor: WidgetStateProperty.all(onBrand),
+        side: const BorderSide(color: TsColors.borderInput, width: 1.5),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+      ),
+      progressIndicatorTheme: ProgressIndicatorThemeData(color: brand),
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
+        backgroundColor: brand,
+        foregroundColor: onBrand,
+        elevation: 0,
+        focusElevation: 0,
+        hoverElevation: 0,
+        highlightElevation: 0,
       ),
     );
   }

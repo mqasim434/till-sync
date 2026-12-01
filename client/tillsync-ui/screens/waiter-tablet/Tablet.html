@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1194">
+<title>TillSync waiter tablet launcher</title>
+<link rel="stylesheet" href="../../fonts/fonts.css">
+<style>
+body{margin:0;background:#0B1F22}
+a{color:#F2A541}a:hover{color:#FFD08A}
+.app{display:flex;flex-direction:column;align-items:center;gap:12px;background:none;border:0;padding:0;color:#fff;font:500 16px Inter,sans-serif;cursor:pointer}
+.tile{width:120px;height:120px;border-radius:30px;display:flex;align-items:center;justify-content:center}
+</style>
+</head>
+<body>
+<div style="position: relative; width: 1194px; height: 834px; overflow: hidden; font-family: Inter, sans-serif; color: #fff; background: #0F2A2E; border-radius: 28px">
+<svg aria-hidden="true" viewBox="0 0 1194 834" preserveAspectRatio="xMidYMid slice" style="position: absolute; inset: 0; width: 100%; height: 100%">
+<rect width="1194" height="834" fill="#0F2A2E"></rect>
+<circle cx="930" cy="190" r="70" fill="#F2D7A6" opacity="0.85"></circle>
+<path d="M0 520 L200 440 L380 500 L560 410 L760 490 L960 420 L1194 480 L1194 834 L0 834 Z" fill="#163F42"></path>
+<path d="M0 610 L240 545 L470 615 L690 550 L920 625 L1194 570 L1194 834 L0 834 Z" fill="#11342F"></path>
+<path d="M0 710 L280 655 L570 720 L860 665 L1194 700 L1194 834 L0 834 Z" fill="#0A221F"></path>
+</svg>
+<div style="position: relative; display: flex; justify-content: space-between; align-items: center; padding: 22px 32px; font-size: 15px">
+<div style="display: flex; align-items: center; gap: 12px">
+<span style="width: 40px; height: 40px; border-radius: 50%; background: #5B8DEF; color: #0B1F44; display: flex; align-items: center; justify-content: center; font: 600 16px 'Space Grotesk', sans-serif">S</span>
+<div><div style="font-weight: 600">Sana</div><div style="font-size: 13px; color: rgba(255,255,255,0.75)">Waiter · Hall A</div></div>
+</div>
+<div style="display: flex; gap: 10px; font-size: 13px">
+<span style="padding: 7px 12px; border-radius: 999px; background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.18)">Connected to counter PC</span>
+<span style="padding: 7px 12px; border-radius: 999px; background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.18)">10:44</span>
+</div>
+</div>
+<div style="position: relative; padding: 24px 56px 0">
+<div style="font: 600 34px 'Space Grotesk', sans-serif">Jugnoo Sajji</div>
+<div style="margin-top: 6px; font-size: 15px; color: rgba(255,255,255,0.75)">Only the apps your role and license allow are shown here</div>
+<div style="margin-top: 44px; display: flex; gap: 56px">
+<a href="../waiter-tablet/TabletOrder.html" class="app" style="text-decoration: none"><span class="tile" style="background: #F2A541; color: #2A1A00"><svg aria-hidden="true" width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"></path></svg></span>New order</a>
+<a href="../waiter-tablet/TabletOrders.html" class="app" style="text-decoration: none"><span class="tile" style="background: #6D4AE0; color: #fff"><svg aria-hidden="true" width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6v3H9z M7 4.5H5V21h14V4.5h-2 M8 11h8 M8 15h8"></path></svg></span>My orders</a>
+<a href="../waiter-tablet/TabletTables.html" class="app" style="text-decoration: none"><span class="tile" style="background: #8A5A2B; color: #fff"><svg aria-hidden="true" width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h18 M5 9v10 M19 9v10 M8 9V6h8v3"></path></svg></span>Tables</a>
+<button type="button" class="app"><span class="tile" style="background: #C2410C; color: #fff"><svg aria-hidden="true" width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c3 3 5 5.5 5 9a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-5 1-7.5z"></path></svg></span>Kitchen status</button>
+<button type="button" class="app"><span class="tile" style="background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.2); box-sizing: border-box; color: #fff"><svg aria-hidden="true" width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 11h12v9H6z M8.5 11V8a3.5 3.5 0 0 1 7 0v3"></path></svg></span>Lock</button>
+</div>
+<div style="margin-top: 56px; font-size: 14px; color: rgba(255,255,255,0.8)">My open tables</div>
+<div style="margin-top: 12px; display: flex; gap: 14px">
+<div style="width: 240px; padding: 16px 18px; border-radius: 20px; background: rgba(8,24,26,0.6); border: 1px solid rgba(255,255,255,0.16); backdrop-filter: blur(20px)">
+<div style="display: flex; justify-content: space-between"><span style="font: 600 20px 'Space Grotesk', sans-serif">Table 4</span><span style="padding: 3px 10px; border-radius: 999px; background: #F2A541; color: #2A1A00; font-size: 12px; font-weight: 600">Ready</span></div>
+<div style="margin-top: 6px; font-size: 13px; color: rgba(255,255,255,0.75)">A-041 · 6 items · PKR 3,400</div>
+</div>
+<div style="width: 240px; padding: 16px 18px; border-radius: 20px; background: rgba(8,24,26,0.6); border: 1px solid rgba(255,255,255,0.16); backdrop-filter: blur(20px)">
+<div style="display: flex; justify-content: space-between"><span style="font: 600 20px 'Space Grotesk', sans-serif">Table 7</span><span style="padding: 3px 10px; border-radius: 999px; background: #DCE8F7; color: #163F75; font-size: 12px; font-weight: 600">Preparing</span></div>
+<div style="margin-top: 6px; font-size: 13px; color: rgba(255,255,255,0.75)">A-038 · 4 items · PKR 2,150</div>
+</div>
+<div style="width: 240px; padding: 16px 18px; border-radius: 20px; background: rgba(8,24,26,0.6); border: 1px solid rgba(255,255,255,0.16); backdrop-filter: blur(20px)">
+<div style="display: flex; justify-content: space-between"><span style="font: 600 20px 'Space Grotesk', sans-serif">Table 12</span><span style="padding: 3px 10px; border-radius: 999px; background: #DDEFE4; color: #165236; font-size: 12px; font-weight: 600">Served</span></div>
+<div style="margin-top: 6px; font-size: 13px; color: rgba(255,255,255,0.75)">A-033 · 9 items · PKR 5,820</div>
+</div>
+</div>
+</div>
+</div>
+</body>
+</html>
