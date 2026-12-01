@@ -1,6 +1,6 @@
 # TillSync
 
-Offline LAN point-of-sale. The **admin desktop** runs the host (Node.js, source of truth) and the full admin app. **Waiter tablets** run the same Flutter client, narrowed to login + order building.
+Offline LAN point-of-sale. The **admin desktop** runs the host (Node.js, source of truth) and the full admin app. **Waiter tablets** run the same Flutter counter app for now, narrowed to login + order building.
 
 ```
 [Waiter tablet]  -- REST + WebSocket --  [LAN]  --  [Admin desktop: Flutter + Node host]
@@ -37,12 +37,15 @@ On first boot the host seeds a default admin user named `Admin` with PIN `1234`.
 | `CUSTOMER_PRINTER` / `KITCHEN_PRINTER` | unset | ESC/POS paths |
 | `LOG_LEVEL` | `info` | Pino log level |
 
-### 2. Client
+### 2. Flutter workspace (admin app)
+
+From the repo root:
 
 ```bash
-cd client
-flutter pub get
+dart pub get
+cd packages/tillsync_core
 dart run build_runner build --delete-conflicting-outputs
+cd ../../apps/admin
 flutter run -d windows
 # or: flutter run -d <android-tablet>
 ```
@@ -56,7 +59,10 @@ See **[DEPLOY.md](DEPLOY.md)** for the full client-laptop + waiter-tablet instal
 ## Layout
 
 ```
-server/     Node.js + Fastify host
-client/     Flutter admin desktop + waiter tablet
-DEPLOY.md   Production deployment guide
+pubspec.yaml              Dart pub workspace root
+packages/tillsync_core/   Models, API, sync, Drift DB, providers
+packages/tillsync_ui/     Tokens, fonts, widget kit
+apps/admin/               Admin desktop + waiter tablet (for now)
+server/                   Node.js + Fastify host
+DEPLOY.md                 Production deployment guide
 ```

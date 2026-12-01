@@ -162,7 +162,7 @@ Legacy `ip:port` still works on the client.
 
 ### Client (Flutter tablet / desktop)
 
-**File:** [`client/lib/data/api/discovery_service.dart`](../client/lib/data/api/discovery_service.dart)
+**File:** [`packages/tillsync_core/lib/data/api/discovery_service.dart`](../packages/tillsync_core/lib/data/api/discovery_service.dart)
 
 - `discover(lastBaseUrl:, expectedHostId:)` — layered discovery.
 - `_udpDiscover()`:
@@ -172,12 +172,12 @@ Legacy `ip:port` still works on the client.
   - parse JSON replies, filter by `host_id` when paired
   - probe `/api/health` before accepting
 
-**Persistence:** [`client/lib/data/prefs/app_prefs.dart`](../client/lib/data/prefs/app_prefs.dart)
+**Persistence:** [`packages/tillsync_core/lib/data/prefs/app_prefs.dart`](../packages/tillsync_core/lib/data/prefs/app_prefs.dart)
 
 - `host_base_url` — last known HTTP base
 - `host_id` — stable venue id
 
-**Silent reconnect:** [`client/lib/data/sync/sync_engine.dart`](../client/lib/data/sync/sync_engine.dart) + [`client/lib/providers.dart`](../client/lib/providers.dart)
+**Silent reconnect:** [`packages/tillsync_core/lib/data/sync/sync_engine.dart`](../packages/tillsync_core/lib/data/sync/sync_engine.dart) + [`packages/tillsync_core/lib/providers.dart`](../packages/tillsync_core/lib/providers.dart)
 
 When health fails or WebSocket stays down:
 
