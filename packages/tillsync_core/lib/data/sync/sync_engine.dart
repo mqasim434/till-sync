@@ -319,6 +319,31 @@ class SyncEngine {
             print('[TillSync] ws order upsert failed: $e');
           }
         }
+      case 'order.kitchen':
+        final orderId = decoded['order_id']?.toString();
+        final status = decoded['kitchen_status']?.toString();
+        if (orderId != null && status != null) {
+          unawaited(() async {
+            try {
+              final existing = await db.getOrder(orderId);
+              if (existing == null) return;
+              await db.upsertOrderFromHost(
+                existing.copyWith(
+                  kitchenStatus: KitchenStatus.fromName(status),
+                  kitchenStartedAt: status == 'preparing'
+                      ? (decoded['at']?.toString() ?? existing.kitchenStartedAt)
+                      : existing.kitchenStartedAt,
+                  kitchenReadyAt: status == 'ready'
+                      ? (decoded['at']?.toString() ?? existing.kitchenReadyAt)
+                      : existing.kitchenReadyAt,
+                  kitchenServedAt: status == 'served'
+                      ? (decoded['at']?.toString() ?? existing.kitchenServedAt)
+                      : existing.kitchenServedAt,
+                ),
+              );
+            } catch (_) {}
+          }());
+        }
       case 'users.updated':
         final list = decoded['users'] as List<dynamic>? ?? [];
         unawaited(

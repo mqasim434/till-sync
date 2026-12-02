@@ -1399,6 +1399,51 @@ class $OrdersTable extends Orders with TableInfo<$OrdersTable, Order> {
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _kitchenStatusMeta = const VerificationMeta(
+    'kitchenStatus',
+  );
+  @override
+  late final GeneratedColumn<String> kitchenStatus = GeneratedColumn<String>(
+    'kitchen_status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('queued'),
+  );
+  static const VerificationMeta _kitchenStartedAtMeta = const VerificationMeta(
+    'kitchenStartedAt',
+  );
+  @override
+  late final GeneratedColumn<String> kitchenStartedAt = GeneratedColumn<String>(
+    'kitchen_started_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _kitchenReadyAtMeta = const VerificationMeta(
+    'kitchenReadyAt',
+  );
+  @override
+  late final GeneratedColumn<String> kitchenReadyAt = GeneratedColumn<String>(
+    'kitchen_ready_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _kitchenServedAtMeta = const VerificationMeta(
+    'kitchenServedAt',
+  );
+  @override
+  late final GeneratedColumn<String> kitchenServedAt = GeneratedColumn<String>(
+    'kitchen_served_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1419,6 +1464,10 @@ class $OrdersTable extends Orders with TableInfo<$OrdersTable, Order> {
     paymentStatus,
     paidAt,
     displayNo,
+    kitchenStatus,
+    kitchenStartedAt,
+    kitchenReadyAt,
+    kitchenServedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1565,6 +1614,42 @@ class $OrdersTable extends Orders with TableInfo<$OrdersTable, Order> {
         displayNo.isAcceptableOrUnknown(data['display_no']!, _displayNoMeta),
       );
     }
+    if (data.containsKey('kitchen_status')) {
+      context.handle(
+        _kitchenStatusMeta,
+        kitchenStatus.isAcceptableOrUnknown(
+          data['kitchen_status']!,
+          _kitchenStatusMeta,
+        ),
+      );
+    }
+    if (data.containsKey('kitchen_started_at')) {
+      context.handle(
+        _kitchenStartedAtMeta,
+        kitchenStartedAt.isAcceptableOrUnknown(
+          data['kitchen_started_at']!,
+          _kitchenStartedAtMeta,
+        ),
+      );
+    }
+    if (data.containsKey('kitchen_ready_at')) {
+      context.handle(
+        _kitchenReadyAtMeta,
+        kitchenReadyAt.isAcceptableOrUnknown(
+          data['kitchen_ready_at']!,
+          _kitchenReadyAtMeta,
+        ),
+      );
+    }
+    if (data.containsKey('kitchen_served_at')) {
+      context.handle(
+        _kitchenServedAtMeta,
+        kitchenServedAt.isAcceptableOrUnknown(
+          data['kitchen_served_at']!,
+          _kitchenServedAtMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -1646,6 +1731,22 @@ class $OrdersTable extends Orders with TableInfo<$OrdersTable, Order> {
         DriftSqlType.int,
         data['${effectivePrefix}display_no'],
       ),
+      kitchenStatus: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kitchen_status'],
+      )!,
+      kitchenStartedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kitchen_started_at'],
+      ),
+      kitchenReadyAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kitchen_ready_at'],
+      ),
+      kitchenServedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kitchen_served_at'],
+      ),
     );
   }
 
@@ -1674,6 +1775,10 @@ class Order extends DataClass implements Insertable<Order> {
   final String paymentStatus;
   final String? paidAt;
   final int? displayNo;
+  final String kitchenStatus;
+  final String? kitchenStartedAt;
+  final String? kitchenReadyAt;
+  final String? kitchenServedAt;
   const Order({
     required this.id,
     required this.placedByUserId,
@@ -1693,6 +1798,10 @@ class Order extends DataClass implements Insertable<Order> {
     required this.paymentStatus,
     this.paidAt,
     this.displayNo,
+    required this.kitchenStatus,
+    this.kitchenStartedAt,
+    this.kitchenReadyAt,
+    this.kitchenServedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1733,6 +1842,16 @@ class Order extends DataClass implements Insertable<Order> {
     if (!nullToAbsent || displayNo != null) {
       map['display_no'] = Variable<int>(displayNo);
     }
+    map['kitchen_status'] = Variable<String>(kitchenStatus);
+    if (!nullToAbsent || kitchenStartedAt != null) {
+      map['kitchen_started_at'] = Variable<String>(kitchenStartedAt);
+    }
+    if (!nullToAbsent || kitchenReadyAt != null) {
+      map['kitchen_ready_at'] = Variable<String>(kitchenReadyAt);
+    }
+    if (!nullToAbsent || kitchenServedAt != null) {
+      map['kitchen_served_at'] = Variable<String>(kitchenServedAt);
+    }
     return map;
   }
 
@@ -1772,6 +1891,16 @@ class Order extends DataClass implements Insertable<Order> {
       displayNo: displayNo == null && nullToAbsent
           ? const Value.absent()
           : Value(displayNo),
+      kitchenStatus: Value(kitchenStatus),
+      kitchenStartedAt: kitchenStartedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(kitchenStartedAt),
+      kitchenReadyAt: kitchenReadyAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(kitchenReadyAt),
+      kitchenServedAt: kitchenServedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(kitchenServedAt),
     );
   }
 
@@ -1801,6 +1930,10 @@ class Order extends DataClass implements Insertable<Order> {
       paymentStatus: serializer.fromJson<String>(json['paymentStatus']),
       paidAt: serializer.fromJson<String?>(json['paidAt']),
       displayNo: serializer.fromJson<int?>(json['displayNo']),
+      kitchenStatus: serializer.fromJson<String>(json['kitchenStatus']),
+      kitchenStartedAt: serializer.fromJson<String?>(json['kitchenStartedAt']),
+      kitchenReadyAt: serializer.fromJson<String?>(json['kitchenReadyAt']),
+      kitchenServedAt: serializer.fromJson<String?>(json['kitchenServedAt']),
     );
   }
   @override
@@ -1825,6 +1958,10 @@ class Order extends DataClass implements Insertable<Order> {
       'paymentStatus': serializer.toJson<String>(paymentStatus),
       'paidAt': serializer.toJson<String?>(paidAt),
       'displayNo': serializer.toJson<int?>(displayNo),
+      'kitchenStatus': serializer.toJson<String>(kitchenStatus),
+      'kitchenStartedAt': serializer.toJson<String?>(kitchenStartedAt),
+      'kitchenReadyAt': serializer.toJson<String?>(kitchenReadyAt),
+      'kitchenServedAt': serializer.toJson<String?>(kitchenServedAt),
     };
   }
 
@@ -1847,6 +1984,10 @@ class Order extends DataClass implements Insertable<Order> {
     String? paymentStatus,
     Value<String?> paidAt = const Value.absent(),
     Value<int?> displayNo = const Value.absent(),
+    String? kitchenStatus,
+    Value<String?> kitchenStartedAt = const Value.absent(),
+    Value<String?> kitchenReadyAt = const Value.absent(),
+    Value<String?> kitchenServedAt = const Value.absent(),
   }) => Order(
     id: id ?? this.id,
     placedByUserId: placedByUserId ?? this.placedByUserId,
@@ -1868,6 +2009,16 @@ class Order extends DataClass implements Insertable<Order> {
     paymentStatus: paymentStatus ?? this.paymentStatus,
     paidAt: paidAt.present ? paidAt.value : this.paidAt,
     displayNo: displayNo.present ? displayNo.value : this.displayNo,
+    kitchenStatus: kitchenStatus ?? this.kitchenStatus,
+    kitchenStartedAt: kitchenStartedAt.present
+        ? kitchenStartedAt.value
+        : this.kitchenStartedAt,
+    kitchenReadyAt: kitchenReadyAt.present
+        ? kitchenReadyAt.value
+        : this.kitchenReadyAt,
+    kitchenServedAt: kitchenServedAt.present
+        ? kitchenServedAt.value
+        : this.kitchenServedAt,
   );
   Order copyWithCompanion(OrdersCompanion data) {
     return Order(
@@ -1903,6 +2054,18 @@ class Order extends DataClass implements Insertable<Order> {
           : this.paymentStatus,
       paidAt: data.paidAt.present ? data.paidAt.value : this.paidAt,
       displayNo: data.displayNo.present ? data.displayNo.value : this.displayNo,
+      kitchenStatus: data.kitchenStatus.present
+          ? data.kitchenStatus.value
+          : this.kitchenStatus,
+      kitchenStartedAt: data.kitchenStartedAt.present
+          ? data.kitchenStartedAt.value
+          : this.kitchenStartedAt,
+      kitchenReadyAt: data.kitchenReadyAt.present
+          ? data.kitchenReadyAt.value
+          : this.kitchenReadyAt,
+      kitchenServedAt: data.kitchenServedAt.present
+          ? data.kitchenServedAt.value
+          : this.kitchenServedAt,
     );
   }
 
@@ -1926,13 +2089,17 @@ class Order extends DataClass implements Insertable<Order> {
           ..write('orderType: $orderType, ')
           ..write('paymentStatus: $paymentStatus, ')
           ..write('paidAt: $paidAt, ')
-          ..write('displayNo: $displayNo')
+          ..write('displayNo: $displayNo, ')
+          ..write('kitchenStatus: $kitchenStatus, ')
+          ..write('kitchenStartedAt: $kitchenStartedAt, ')
+          ..write('kitchenReadyAt: $kitchenReadyAt, ')
+          ..write('kitchenServedAt: $kitchenServedAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     id,
     placedByUserId,
     tableNumber,
@@ -1951,7 +2118,11 @@ class Order extends DataClass implements Insertable<Order> {
     paymentStatus,
     paidAt,
     displayNo,
-  );
+    kitchenStatus,
+    kitchenStartedAt,
+    kitchenReadyAt,
+    kitchenServedAt,
+  ]);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -1973,7 +2144,11 @@ class Order extends DataClass implements Insertable<Order> {
           other.orderType == this.orderType &&
           other.paymentStatus == this.paymentStatus &&
           other.paidAt == this.paidAt &&
-          other.displayNo == this.displayNo);
+          other.displayNo == this.displayNo &&
+          other.kitchenStatus == this.kitchenStatus &&
+          other.kitchenStartedAt == this.kitchenStartedAt &&
+          other.kitchenReadyAt == this.kitchenReadyAt &&
+          other.kitchenServedAt == this.kitchenServedAt);
 }
 
 class OrdersCompanion extends UpdateCompanion<Order> {
@@ -1995,6 +2170,10 @@ class OrdersCompanion extends UpdateCompanion<Order> {
   final Value<String> paymentStatus;
   final Value<String?> paidAt;
   final Value<int?> displayNo;
+  final Value<String> kitchenStatus;
+  final Value<String?> kitchenStartedAt;
+  final Value<String?> kitchenReadyAt;
+  final Value<String?> kitchenServedAt;
   final Value<int> rowid;
   const OrdersCompanion({
     this.id = const Value.absent(),
@@ -2015,6 +2194,10 @@ class OrdersCompanion extends UpdateCompanion<Order> {
     this.paymentStatus = const Value.absent(),
     this.paidAt = const Value.absent(),
     this.displayNo = const Value.absent(),
+    this.kitchenStatus = const Value.absent(),
+    this.kitchenStartedAt = const Value.absent(),
+    this.kitchenReadyAt = const Value.absent(),
+    this.kitchenServedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   OrdersCompanion.insert({
@@ -2036,6 +2219,10 @@ class OrdersCompanion extends UpdateCompanion<Order> {
     this.paymentStatus = const Value.absent(),
     this.paidAt = const Value.absent(),
     this.displayNo = const Value.absent(),
+    this.kitchenStatus = const Value.absent(),
+    this.kitchenStartedAt = const Value.absent(),
+    this.kitchenReadyAt = const Value.absent(),
+    this.kitchenServedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        placedByUserId = Value(placedByUserId),
@@ -2061,6 +2248,10 @@ class OrdersCompanion extends UpdateCompanion<Order> {
     Expression<String>? paymentStatus,
     Expression<String>? paidAt,
     Expression<int>? displayNo,
+    Expression<String>? kitchenStatus,
+    Expression<String>? kitchenStartedAt,
+    Expression<String>? kitchenReadyAt,
+    Expression<String>? kitchenServedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -2083,6 +2274,10 @@ class OrdersCompanion extends UpdateCompanion<Order> {
       if (paymentStatus != null) 'payment_status': paymentStatus,
       if (paidAt != null) 'paid_at': paidAt,
       if (displayNo != null) 'display_no': displayNo,
+      if (kitchenStatus != null) 'kitchen_status': kitchenStatus,
+      if (kitchenStartedAt != null) 'kitchen_started_at': kitchenStartedAt,
+      if (kitchenReadyAt != null) 'kitchen_ready_at': kitchenReadyAt,
+      if (kitchenServedAt != null) 'kitchen_served_at': kitchenServedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -2106,6 +2301,10 @@ class OrdersCompanion extends UpdateCompanion<Order> {
     Value<String>? paymentStatus,
     Value<String?>? paidAt,
     Value<int?>? displayNo,
+    Value<String>? kitchenStatus,
+    Value<String?>? kitchenStartedAt,
+    Value<String?>? kitchenReadyAt,
+    Value<String?>? kitchenServedAt,
     Value<int>? rowid,
   }) {
     return OrdersCompanion(
@@ -2127,6 +2326,10 @@ class OrdersCompanion extends UpdateCompanion<Order> {
       paymentStatus: paymentStatus ?? this.paymentStatus,
       paidAt: paidAt ?? this.paidAt,
       displayNo: displayNo ?? this.displayNo,
+      kitchenStatus: kitchenStatus ?? this.kitchenStatus,
+      kitchenStartedAt: kitchenStartedAt ?? this.kitchenStartedAt,
+      kitchenReadyAt: kitchenReadyAt ?? this.kitchenReadyAt,
+      kitchenServedAt: kitchenServedAt ?? this.kitchenServedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -2188,6 +2391,18 @@ class OrdersCompanion extends UpdateCompanion<Order> {
     if (displayNo.present) {
       map['display_no'] = Variable<int>(displayNo.value);
     }
+    if (kitchenStatus.present) {
+      map['kitchen_status'] = Variable<String>(kitchenStatus.value);
+    }
+    if (kitchenStartedAt.present) {
+      map['kitchen_started_at'] = Variable<String>(kitchenStartedAt.value);
+    }
+    if (kitchenReadyAt.present) {
+      map['kitchen_ready_at'] = Variable<String>(kitchenReadyAt.value);
+    }
+    if (kitchenServedAt.present) {
+      map['kitchen_served_at'] = Variable<String>(kitchenServedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -2215,6 +2430,10 @@ class OrdersCompanion extends UpdateCompanion<Order> {
           ..write('paymentStatus: $paymentStatus, ')
           ..write('paidAt: $paidAt, ')
           ..write('displayNo: $displayNo, ')
+          ..write('kitchenStatus: $kitchenStatus, ')
+          ..write('kitchenStartedAt: $kitchenStartedAt, ')
+          ..write('kitchenReadyAt: $kitchenReadyAt, ')
+          ..write('kitchenServedAt: $kitchenServedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -3089,8 +3308,19 @@ class $CategoriesTable extends Categories
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _stationMeta = const VerificationMeta(
+    'station',
+  );
   @override
-  List<GeneratedColumn> get $columns => [id, name, sortOrder];
+  late final GeneratedColumn<String> station = GeneratedColumn<String>(
+    'station',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, name, sortOrder, station];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -3122,6 +3352,12 @@ class $CategoriesTable extends Categories
         sortOrder.isAcceptableOrUnknown(data['sort_order']!, _sortOrderMeta),
       );
     }
+    if (data.containsKey('station')) {
+      context.handle(
+        _stationMeta,
+        station.isAcceptableOrUnknown(data['station']!, _stationMeta),
+      );
+    }
     return context;
   }
 
@@ -3143,6 +3379,10 @@ class $CategoriesTable extends Categories
         DriftSqlType.int,
         data['${effectivePrefix}sort_order'],
       )!,
+      station: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}station'],
+      ),
     );
   }
 
@@ -3156,10 +3396,12 @@ class Category extends DataClass implements Insertable<Category> {
   final String id;
   final String name;
   final int sortOrder;
+  final String? station;
   const Category({
     required this.id,
     required this.name,
     required this.sortOrder,
+    this.station,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -3167,6 +3409,9 @@ class Category extends DataClass implements Insertable<Category> {
     map['id'] = Variable<String>(id);
     map['name'] = Variable<String>(name);
     map['sort_order'] = Variable<int>(sortOrder);
+    if (!nullToAbsent || station != null) {
+      map['station'] = Variable<String>(station);
+    }
     return map;
   }
 
@@ -3175,6 +3420,9 @@ class Category extends DataClass implements Insertable<Category> {
       id: Value(id),
       name: Value(name),
       sortOrder: Value(sortOrder),
+      station: station == null && nullToAbsent
+          ? const Value.absent()
+          : Value(station),
     );
   }
 
@@ -3187,6 +3435,7 @@ class Category extends DataClass implements Insertable<Category> {
       id: serializer.fromJson<String>(json['id']),
       name: serializer.fromJson<String>(json['name']),
       sortOrder: serializer.fromJson<int>(json['sortOrder']),
+      station: serializer.fromJson<String?>(json['station']),
     );
   }
   @override
@@ -3196,19 +3445,27 @@ class Category extends DataClass implements Insertable<Category> {
       'id': serializer.toJson<String>(id),
       'name': serializer.toJson<String>(name),
       'sortOrder': serializer.toJson<int>(sortOrder),
+      'station': serializer.toJson<String?>(station),
     };
   }
 
-  Category copyWith({String? id, String? name, int? sortOrder}) => Category(
+  Category copyWith({
+    String? id,
+    String? name,
+    int? sortOrder,
+    Value<String?> station = const Value.absent(),
+  }) => Category(
     id: id ?? this.id,
     name: name ?? this.name,
     sortOrder: sortOrder ?? this.sortOrder,
+    station: station.present ? station.value : this.station,
   );
   Category copyWithCompanion(CategoriesCompanion data) {
     return Category(
       id: data.id.present ? data.id.value : this.id,
       name: data.name.present ? data.name.value : this.name,
       sortOrder: data.sortOrder.present ? data.sortOrder.value : this.sortOrder,
+      station: data.station.present ? data.station.value : this.station,
     );
   }
 
@@ -3217,37 +3474,42 @@ class Category extends DataClass implements Insertable<Category> {
     return (StringBuffer('Category(')
           ..write('id: $id, ')
           ..write('name: $name, ')
-          ..write('sortOrder: $sortOrder')
+          ..write('sortOrder: $sortOrder, ')
+          ..write('station: $station')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, name, sortOrder);
+  int get hashCode => Object.hash(id, name, sortOrder, station);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is Category &&
           other.id == this.id &&
           other.name == this.name &&
-          other.sortOrder == this.sortOrder);
+          other.sortOrder == this.sortOrder &&
+          other.station == this.station);
 }
 
 class CategoriesCompanion extends UpdateCompanion<Category> {
   final Value<String> id;
   final Value<String> name;
   final Value<int> sortOrder;
+  final Value<String?> station;
   final Value<int> rowid;
   const CategoriesCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
     this.sortOrder = const Value.absent(),
+    this.station = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   CategoriesCompanion.insert({
     required String id,
     required String name,
     this.sortOrder = const Value.absent(),
+    this.station = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        name = Value(name);
@@ -3255,12 +3517,14 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
     Expression<String>? id,
     Expression<String>? name,
     Expression<int>? sortOrder,
+    Expression<String>? station,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (name != null) 'name': name,
       if (sortOrder != null) 'sort_order': sortOrder,
+      if (station != null) 'station': station,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -3269,12 +3533,14 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
     Value<String>? id,
     Value<String>? name,
     Value<int>? sortOrder,
+    Value<String?>? station,
     Value<int>? rowid,
   }) {
     return CategoriesCompanion(
       id: id ?? this.id,
       name: name ?? this.name,
       sortOrder: sortOrder ?? this.sortOrder,
+      station: station ?? this.station,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -3291,6 +3557,9 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
     if (sortOrder.present) {
       map['sort_order'] = Variable<int>(sortOrder.value);
     }
+    if (station.present) {
+      map['station'] = Variable<String>(station.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -3303,6 +3572,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
           ..write('id: $id, ')
           ..write('name: $name, ')
           ..write('sortOrder: $sortOrder, ')
+          ..write('station: $station, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -5527,6 +5797,10 @@ typedef $$OrdersTableCreateCompanionBuilder =
       Value<String> paymentStatus,
       Value<String?> paidAt,
       Value<int?> displayNo,
+      Value<String> kitchenStatus,
+      Value<String?> kitchenStartedAt,
+      Value<String?> kitchenReadyAt,
+      Value<String?> kitchenServedAt,
       Value<int> rowid,
     });
 typedef $$OrdersTableUpdateCompanionBuilder =
@@ -5549,6 +5823,10 @@ typedef $$OrdersTableUpdateCompanionBuilder =
       Value<String> paymentStatus,
       Value<String?> paidAt,
       Value<int?> displayNo,
+      Value<String> kitchenStatus,
+      Value<String?> kitchenStartedAt,
+      Value<String?> kitchenReadyAt,
+      Value<String?> kitchenServedAt,
       Value<int> rowid,
     });
 
@@ -5671,6 +5949,26 @@ class $$OrdersTableFilterComposer
 
   ColumnFilters<int> get displayNo => $composableBuilder(
     column: $table.displayNo,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kitchenStatus => $composableBuilder(
+    column: $table.kitchenStatus,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kitchenStartedAt => $composableBuilder(
+    column: $table.kitchenStartedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kitchenReadyAt => $composableBuilder(
+    column: $table.kitchenReadyAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kitchenServedAt => $composableBuilder(
+    column: $table.kitchenServedAt,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -5798,6 +6096,26 @@ class $$OrdersTableOrderingComposer
     column: $table.displayNo,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get kitchenStatus => $composableBuilder(
+    column: $table.kitchenStatus,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get kitchenStartedAt => $composableBuilder(
+    column: $table.kitchenStartedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get kitchenReadyAt => $composableBuilder(
+    column: $table.kitchenReadyAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get kitchenServedAt => $composableBuilder(
+    column: $table.kitchenServedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$OrdersTableAnnotationComposer
@@ -5877,6 +6195,26 @@ class $$OrdersTableAnnotationComposer
   GeneratedColumn<int> get displayNo =>
       $composableBuilder(column: $table.displayNo, builder: (column) => column);
 
+  GeneratedColumn<String> get kitchenStatus => $composableBuilder(
+    column: $table.kitchenStatus,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get kitchenStartedAt => $composableBuilder(
+    column: $table.kitchenStartedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get kitchenReadyAt => $composableBuilder(
+    column: $table.kitchenReadyAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get kitchenServedAt => $composableBuilder(
+    column: $table.kitchenServedAt,
+    builder: (column) => column,
+  );
+
   Expression<T> orderItemsRefs<T extends Object>(
     Expression<T> Function($$OrderItemsTableAnnotationComposer a) f,
   ) {
@@ -5949,6 +6287,10 @@ class $$OrdersTableTableManager
                 Value<String> paymentStatus = const Value.absent(),
                 Value<String?> paidAt = const Value.absent(),
                 Value<int?> displayNo = const Value.absent(),
+                Value<String> kitchenStatus = const Value.absent(),
+                Value<String?> kitchenStartedAt = const Value.absent(),
+                Value<String?> kitchenReadyAt = const Value.absent(),
+                Value<String?> kitchenServedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => OrdersCompanion(
                 id: id,
@@ -5969,6 +6311,10 @@ class $$OrdersTableTableManager
                 paymentStatus: paymentStatus,
                 paidAt: paidAt,
                 displayNo: displayNo,
+                kitchenStatus: kitchenStatus,
+                kitchenStartedAt: kitchenStartedAt,
+                kitchenReadyAt: kitchenReadyAt,
+                kitchenServedAt: kitchenServedAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -5991,6 +6337,10 @@ class $$OrdersTableTableManager
                 Value<String> paymentStatus = const Value.absent(),
                 Value<String?> paidAt = const Value.absent(),
                 Value<int?> displayNo = const Value.absent(),
+                Value<String> kitchenStatus = const Value.absent(),
+                Value<String?> kitchenStartedAt = const Value.absent(),
+                Value<String?> kitchenReadyAt = const Value.absent(),
+                Value<String?> kitchenServedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => OrdersCompanion.insert(
                 id: id,
@@ -6011,6 +6361,10 @@ class $$OrdersTableTableManager
                 paymentStatus: paymentStatus,
                 paidAt: paidAt,
                 displayNo: displayNo,
+                kitchenStatus: kitchenStatus,
+                kitchenStartedAt: kitchenStartedAt,
+                kitchenReadyAt: kitchenReadyAt,
+                kitchenServedAt: kitchenServedAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -6714,6 +7068,7 @@ typedef $$CategoriesTableCreateCompanionBuilder =
       required String id,
       required String name,
       Value<int> sortOrder,
+      Value<String?> station,
       Value<int> rowid,
     });
 typedef $$CategoriesTableUpdateCompanionBuilder =
@@ -6721,6 +7076,7 @@ typedef $$CategoriesTableUpdateCompanionBuilder =
       Value<String> id,
       Value<String> name,
       Value<int> sortOrder,
+      Value<String?> station,
       Value<int> rowid,
     });
 
@@ -6745,6 +7101,11 @@ class $$CategoriesTableFilterComposer
 
   ColumnFilters<int> get sortOrder => $composableBuilder(
     column: $table.sortOrder,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get station => $composableBuilder(
+    column: $table.station,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -6772,6 +7133,11 @@ class $$CategoriesTableOrderingComposer
     column: $table.sortOrder,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get station => $composableBuilder(
+    column: $table.station,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$CategoriesTableAnnotationComposer
@@ -6791,6 +7157,9 @@ class $$CategoriesTableAnnotationComposer
 
   GeneratedColumn<int> get sortOrder =>
       $composableBuilder(column: $table.sortOrder, builder: (column) => column);
+
+  GeneratedColumn<String> get station =>
+      $composableBuilder(column: $table.station, builder: (column) => column);
 }
 
 class $$CategoriesTableTableManager
@@ -6824,11 +7193,13 @@ class $$CategoriesTableTableManager
                 Value<String> id = const Value.absent(),
                 Value<String> name = const Value.absent(),
                 Value<int> sortOrder = const Value.absent(),
+                Value<String?> station = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => CategoriesCompanion(
                 id: id,
                 name: name,
                 sortOrder: sortOrder,
+                station: station,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -6836,11 +7207,13 @@ class $$CategoriesTableTableManager
                 required String id,
                 required String name,
                 Value<int> sortOrder = const Value.absent(),
+                Value<String?> station = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => CategoriesCompanion.insert(
                 id: id,
                 name: name,
                 sortOrder: sortOrder,
+                station: station,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

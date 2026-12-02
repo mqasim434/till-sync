@@ -141,10 +141,25 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
     return 'Placed by $who';
   }
 
+  Future<void> _setKitchen(Order order, KitchenStatus status) async {
+    try {
+      final updated = await ref.read(apiClientProvider).patchKitchenTicket(order.id, status);
+      await ref.read(localDbProvider).upsertOrderFromHost(updated);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Kitchen update failed: $e')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final all = ref.watch(ordersProvider).maybeWhen(data: (v) => v, orElse: () => <Order>[]);
     final currency = ref.watch(currencyProvider);
+    ref.watch(modulesProvider);
+    ref.watch(licenseProvider);
+    final kitchenOn = ref.read(modulesProvider.notifier).isActive('kitchen');
     final q = widget.query.toLowerCase();
 
     final dayRows = all.where((o) {
@@ -311,6 +326,12 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                                           partyLabel: _partyLabel(order),
                                           placedByLine: _placedByLine(order),
                                           badgeKind: _badgeKind(order),
+                                          kitchenBadge: kitchenOn && !order.isCancelled
+                                              ? StatusBadge.fromKitchenStatus(order.kitchenStatus)
+                                              : null,
+                                          onKitchenStatus: kitchenOn && !order.isCancelled
+                                              ? (s) => _setKitchen(order, s)
+                                              : null,
                                           onToggle: () => setState(() {
                                             if (_expanded.contains(order.id)) {
                                               _expanded.remove(order.id);
@@ -480,6 +501,8 @@ class _OrderRow extends StatelessWidget {
     required this.placedByLine,
     required this.badgeKind,
     required this.onToggle,
+    this.kitchenBadge,
+    this.onKitchenStatus,
     this.onCancel,
   });
 
@@ -489,6 +512,8 @@ class _OrderRow extends StatelessWidget {
   final String partyLabel;
   final String placedByLine;
   final StatusBadgeKind badgeKind;
+  final StatusBadgeKind? kitchenBadge;
+  final ValueChanged<KitchenStatus>? onKitchenStatus;
   final VoidCallback onToggle;
   final VoidCallback? onCancel;
 
@@ -588,7 +613,14 @@ class _OrderRow extends StatelessWidget {
                     flex: 2,
                     child: Align(
                       alignment: Alignment.centerLeft,
-                      child: StatusBadge(kind: badgeKind),
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          StatusBadge(kind: badgeKind),
+                          if (kitchenBadge != null) StatusBadge(kind: kitchenBadge!),
+                        ],
+                      ),
                     ),
                   ),
                   SizedBox(
@@ -701,6 +733,28 @@ class _OrderRow extends StatelessWidget {
                       color: AppColors.textSubtle,
                     ),
                   ),
+                  if (onKitchenStatus != null &&
+                      !order.isCancelled &&
+                      order.kitchenStatus != KitchenStatus.served) ...[
+                    if (order.kitchenStatus == KitchenStatus.queued)
+                      FilledButton(
+                        onPressed: () => onKitchenStatus!(KitchenStatus.preparing),
+                        style: FilledButton.styleFrom(minimumSize: const Size(0, 36)),
+                        child: const Text('Start cooking'),
+                      ),
+                    if (order.kitchenStatus == KitchenStatus.preparing)
+                      FilledButton(
+                        onPressed: () => onKitchenStatus!(KitchenStatus.ready),
+                        style: FilledButton.styleFrom(minimumSize: const Size(0, 36)),
+                        child: const Text('Mark ready'),
+                      ),
+                    if (order.kitchenStatus == KitchenStatus.ready)
+                      FilledButton(
+                        onPressed: () => onKitchenStatus!(KitchenStatus.served),
+                        style: FilledButton.styleFrom(minimumSize: const Size(0, 36)),
+                        child: const Text('Bump served'),
+                      ),
+                  ],
                   if (onCancel != null)
                     OutlinedButton(
                       onPressed: onCancel,

@@ -1,5 +1,7 @@
-export type UserRole = 'admin' | 'waiter';
+export type UserRole = 'admin' | 'waiter' | 'kitchen';
 export type OrderStatus = 'placed' | 'cancelled';
+export type KitchenStatus = 'queued' | 'preparing' | 'ready' | 'served';
+export type KitchenPrintMode = 'always' | 'when_no_kds' | 'never';
 export type SyncStatus = 'synced' | 'already_synced';
 
 export interface User {
@@ -36,6 +38,8 @@ export interface Category {
   id: string;
   name: string;
   sort_order: number;
+  /** Optional station for KDS filtering (grill, karahi, tandoor, …). */
+  station?: string | null;
   created_at: string;
 }
 
@@ -138,6 +142,10 @@ export interface Order {
   paid_at?: string | null;
   day_key?: string | null;
   display_no?: number | null;
+  kitchen_status?: KitchenStatus;
+  kitchen_started_at?: string | null;
+  kitchen_ready_at?: string | null;
+  kitchen_served_at?: string | null;
 }
 
 export interface OrderItem {
@@ -271,6 +279,10 @@ export interface HostSettings {
   currency: string;
   service_charge_mode: ServiceChargeMode;
   service_charge_bps: number;
+  /** When kitchen module is on: always print, only if no KDS recently, or never. */
+  kitchen_print_mode: KitchenPrintMode;
+  /** Minutes before a kitchen ticket header turns red. */
+  kitchen_alert_minutes: number;
   has_bank_qr?: boolean;
 }
 
@@ -336,6 +348,13 @@ export type WsOutgoing =
   | { type: 'heartbeat.pong' }
   | { type: 'order.created'; order: OrderWithItems }
   | { type: 'order.updated'; order: OrderWithItems }
+  | {
+      type: 'order.kitchen';
+      order_id: string;
+      kitchen_status: KitchenStatus;
+      display_no: number | null;
+      at: string;
+    }
   | { type: 'order.cancelled'; order_id: string; order: OrderWithItems }
   | { type: 'catalog.updated'; product: Product }
   | { type: 'catalog.deleted'; product_id: string }

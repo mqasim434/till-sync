@@ -47,7 +47,11 @@ CREATE TABLE IF NOT EXISTS orders (
   payment_status TEXT NOT NULL DEFAULT 'unpaid',
   paid_at TEXT,
   day_key TEXT,
-  display_no INTEGER
+  display_no INTEGER,
+  kitchen_status TEXT NOT NULL DEFAULT 'queued',
+  kitchen_started_at TEXT,
+  kitchen_ready_at TEXT,
+  kitchen_served_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS order_items (
@@ -115,6 +119,7 @@ CREATE TABLE IF NOT EXISTS categories (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,
   sort_order INTEGER NOT NULL DEFAULT 0,
+  station TEXT,
   created_at TEXT NOT NULL
 );
 

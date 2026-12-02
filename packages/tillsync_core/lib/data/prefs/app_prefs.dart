@@ -51,7 +51,9 @@ class AppPrefs {
           ? UserRole.admin
           : roleRaw == 'waiter'
               ? UserRole.waiter
-              : null,
+              : roleRaw == 'kitchen'
+                  ? UserRole.kitchen
+                  : null,
       hostBaseUrl: _prefs.getString(_host),
       hostId: _prefs.getString(_hostId),
       allowedModules: allowed,

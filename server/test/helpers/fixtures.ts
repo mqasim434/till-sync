@@ -46,7 +46,7 @@ export function seedExpenseCategory(name?: string) {
   return expenseCategories.insert(name ?? `Cat-${randomUUID().slice(0, 6)}`);
 }
 
-export function seedUser(opts?: { name?: string; role?: 'admin' | 'waiter' }): {
+export function seedUser(opts?: { name?: string; role?: 'admin' | 'waiter' | 'kitchen' }): {
   id: string;
   name: string;
 } {

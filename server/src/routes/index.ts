@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import { settings } from '../core/db';
-import { attachAuth } from '../core/middleware/auth';
+import { attachAuth, rejectKitchenOnlyRoutes } from '../core/middleware/auth';
 import { attachDevice } from '../core/middleware/device';
 import { getEnabledModules } from '../core/modules';
 import { isModuleEnabled } from '../core/modules';
@@ -16,7 +16,7 @@ import { userRoutes } from '../core/routes/users';
 import { MODULE_CATALOG } from '../modules/registry';
 
 /** Bump when clients must detect an outdated host and force restart. */
-export const API_VERSION = 8;
+export const API_VERSION = 9;
 
 const LEGACY_FEATURE_FLAGS = [
   'mark-paid',
@@ -60,6 +60,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   app.addHook('preHandler', async (request) => {
     await attachAuth(request);
     await attachDevice(request);
+    rejectKitchenOnlyRoutes(request);
   });
 
   app.get('/', async () => ({

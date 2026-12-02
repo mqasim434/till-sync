@@ -53,6 +53,19 @@ class OrderAlertPlayer {
     await _play();
   }
 
+  /// Kitchen display: chime when a new ticket appears (any platform).
+  Future<void> playTicketChime() async {
+    try {
+      await _player.setReleaseMode(ReleaseMode.stop);
+      await _player.setPlayerMode(PlayerMode.lowLatency);
+      await _player.stop();
+      await _player.play(AssetSource('sounds/order_chime.wav'), volume: 1.0);
+    } catch (e) {
+      // ignore: avoid_print
+      print('[TillSync] kitchen ticket chime failed: $e');
+    }
+  }
+
   Future<void> _play() async {
     await ensureReady();
     if (!_ready) return;

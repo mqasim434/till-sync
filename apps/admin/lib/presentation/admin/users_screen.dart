@@ -18,6 +18,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
   List<StaffUser> _users = [];
   bool _loading = true;
   bool _creating = false;
+  UserRole _createRole = UserRole.waiter;
   final _name = TextEditingController();
   final _pin = TextEditingController();
 
@@ -75,15 +76,16 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
     }
     setState(() => _creating = true);
     try {
-      await ref.read(apiClientProvider).createWaiter(name: n, pin: p);
+      await ref.read(apiClientProvider).createUser(name: n, pin: p, role: _createRole);
       _name.clear();
       _pin.clear();
       await _load();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Waiter “$n” created')));
+      final label = _createRole == UserRole.kitchen ? 'Kitchen' : 'Waiter';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$label “$n” created')));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not create waiter: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not create user: $e')));
     } finally {
       if (mounted) setState(() => _creating = false);
     }
@@ -306,6 +308,8 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                   name: _name,
                   pin: _pin,
                   creating: _creating,
+                  role: _createRole,
+                  onRole: (r) => setState(() => _createRole = r),
                   onCreate: _createWaiter,
                 );
                 if (!wide) {
@@ -598,12 +602,16 @@ class _CreateWaiterPanel extends StatelessWidget {
     required this.name,
     required this.pin,
     required this.creating,
+    required this.role,
+    required this.onRole,
     required this.onCreate,
   });
 
   final TextEditingController name;
   final TextEditingController pin;
   final bool creating;
+  final UserRole role;
+  final ValueChanged<UserRole> onRole;
   final VoidCallback onCreate;
 
   @override
@@ -619,8 +627,28 @@ class _CreateWaiterPanel extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const Text(
-            'Create waiter login',
+            'Create login',
             style: TextStyle(fontFamily: 'Inter', fontSize: 16, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 16),
+          const Text(
+            'Role',
+            style: TextStyle(fontFamily: 'Inter', fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textMuted),
+          ),
+          const SizedBox(height: 6),
+          DropdownButtonFormField<UserRole>(
+            value: role == UserRole.kitchen ? UserRole.kitchen : UserRole.waiter,
+            items: const [
+              DropdownMenuItem(value: UserRole.waiter, child: Text('Waiter')),
+              DropdownMenuItem(value: UserRole.kitchen, child: Text('Kitchen')),
+            ],
+            onChanged: (v) {
+              if (v != null) onRole(v);
+            },
+            decoration: InputDecoration(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+            ),
           ),
           const SizedBox(height: 16),
           const Text(
@@ -697,9 +725,9 @@ class _CreateWaiterPanel extends StatelessWidget {
                     height: 18,
                     child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                   )
-                : const Text(
-                    'Create waiter',
-                    style: TextStyle(fontFamily: 'Inter', fontSize: 14, fontWeight: FontWeight.w700),
+                : Text(
+                    role == UserRole.kitchen ? 'Create kitchen login' : 'Create waiter',
+                    style: const TextStyle(fontFamily: 'Inter', fontSize: 14, fontWeight: FontWeight.w700),
                   ),
           ),
         ],

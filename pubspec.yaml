@@ -9,3 +9,4 @@ workspace:
   - packages/tillsync_ui
   - apps/admin
   - apps/waiter
+  - apps/kitchen

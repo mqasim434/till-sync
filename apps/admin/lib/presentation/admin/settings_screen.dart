@@ -30,6 +30,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   final _servicePercent = TextEditingController(text: '0');
   String _currency = 'PKR';
   ServiceChargeMode _serviceMode = ServiceChargeMode.manual;
+  String _kitchenPrintMode = 'when_no_kds';
   HostSettings? _loaded;
   Uint8List? _bankQrBytes;
   bool _dirty = false;
@@ -83,6 +84,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         _address.text = settings.address;
         _currency = _currencies.contains(settings.currency) ? settings.currency : 'PKR';
         _serviceMode = settings.serviceChargeMode;
+        _kitchenPrintMode = settings.kitchenPrintMode;
         final taxPercent = settings.taxBps / 100;
         _tax.text = taxPercent == taxPercent.roundToDouble()
             ? taxPercent.toStringAsFixed(0)
@@ -131,6 +133,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         'service_charge_bps': serviceBps,
         'customer_printer': _selectedPrinter ?? '',
         'kitchen_printer': _selectedPrinter ?? '',
+        'kitchen_print_mode': _kitchenPrintMode,
       });
       ref.read(taxBpsProvider.notifier).state = taxBps;
       ref.read(currencyProvider.notifier).state = _currency;
@@ -570,6 +573,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Widget _printerCard() {
     final printerValue = _printerNames.contains(_selectedPrinter) ? _selectedPrinter : null;
     final ready = printerValue != null && printerValue.isNotEmpty;
+    ref.watch(modulesProvider);
+    final kitchenOn = ref.read(modulesProvider.notifier).isActive('kitchen');
     return _SettingsCard(
       title: 'Printer and payment QR',
       child: Column(
@@ -594,6 +599,26 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             Text(
               'Auto-detected: $_autoSelectedPrinter',
               style: const TextStyle(fontFamily: 'Inter', fontSize: 12, color: AppColors.textSubtle),
+            ),
+          ],
+          if (kitchenOn) ...[
+            const SizedBox(height: 14),
+            _label('Kitchen paper tickets'),
+            DropdownButtonFormField<String>(
+              value: _kitchenPrintMode,
+              decoration: _fieldDecoration(),
+              items: const [
+                DropdownMenuItem(value: 'always', child: Text('Always print')),
+                DropdownMenuItem(value: 'when_no_kds', child: Text('Only when no kitchen display')),
+                DropdownMenuItem(value: 'never', child: Text('Never (KDS only)')),
+              ],
+              onChanged: (v) {
+                if (v == null) return;
+                setState(() {
+                  _kitchenPrintMode = v;
+                  _dirty = true;
+                });
+              },
             ),
           ],
           const SizedBox(height: 10),

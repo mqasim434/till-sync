@@ -46,6 +46,7 @@ import {
 export { db, getDbPath, withTransaction } from './connection';
 import { migrateExpensesDb } from '../../modules/expenses/db';
 import { migrateInventoryDb } from '../../modules/inventory/db';
+import { migrateKitchenDb } from '../../modules/kitchen/db';
 import { migrateStaffDb } from '../../modules/staff/db';
 import { migrateTablesDb } from '../../modules/tables/db';
 import { migrateDevicesDb } from './devices';
@@ -315,6 +316,8 @@ function seedSettings(): void {
   insert.run('currency', 'PKR');
   insert.run('service_charge_mode', 'manual');
   insert.run('service_charge_bps', '0');
+  insert.run('kitchen_print_mode', 'when_no_kds');
+  insert.run('kitchen_alert_minutes', '10');
   db.prepare(`UPDATE settings SET value = '0' WHERE key = 'tax_bps' AND value = '800'`).run();
   // Retire old venue branding defaults.
   db.prepare(
@@ -377,6 +380,7 @@ function runModuleMigrations(): void {
   migrateInventoryDb(db);
   migrateStaffDb(db);
   migrateExpensesDb(db);
+  migrateKitchenDb(db);
 }
 
 try {
@@ -496,24 +500,40 @@ export const categories = {
       .get(name) as Category | undefined;
   },
 
-  insert(name: string): Category {
+  insert(name: string, station?: string | null): Category {
     const max = db.prepare('SELECT COALESCE(MAX(sort_order), -1) as m FROM categories').get() as { m: number };
     const row: Category = {
       id: randomUUID(),
       name,
       sort_order: max.m + 1,
+      station: station?.trim() ? station.trim() : null,
       created_at: new Date().toISOString(),
     };
     db.prepare(
-      `INSERT INTO categories (id, name, sort_order, created_at) VALUES (@id, @name, @sort_order, @created_at)`,
+      `INSERT INTO categories (id, name, sort_order, station, created_at)
+       VALUES (@id, @name, @sort_order, @station, @created_at)`,
     ).run(row);
     return row;
   },
 
-  update(id: string, name: string): Category | undefined {
+  update(
+    id: string,
+    name: string,
+    station?: string | null,
+  ): Category | undefined {
     const existing = categories.getById(id);
     if (!existing) return undefined;
-    db.prepare('UPDATE categories SET name = ? WHERE id = ?').run(name, id);
+    const nextStation =
+      station === undefined
+        ? (existing.station ?? null)
+        : station?.trim()
+          ? station.trim()
+          : null;
+    db.prepare('UPDATE categories SET name = ?, station = ? WHERE id = ?').run(
+      name,
+      nextStation,
+      id,
+    );
     if (existing.name !== name) {
       db.prepare('UPDATE products SET category = ? WHERE category = ?').run(name, existing.name);
     }
@@ -802,6 +822,11 @@ function upsertSetting(key: string, value: string): void {
   ).run(key, value);
 }
 
+function parseKitchenPrintMode(raw: string | undefined): HostSettings['kitchen_print_mode'] {
+  if (raw === 'always' || raw === 'never' || raw === 'when_no_kds') return raw;
+  return 'when_no_kds';
+}
+
 export const settings = {
   get(): HostSettings {
     const map = settingsMap();
@@ -815,6 +840,8 @@ export const settings = {
       currency: map.currency ?? 'PKR',
       service_charge_mode: map.service_charge_mode === 'fixed' ? 'fixed' : 'manual',
       service_charge_bps: Number(map.service_charge_bps ?? 0),
+      kitchen_print_mode: parseKitchenPrintMode(map.kitchen_print_mode),
+      kitchen_alert_minutes: Math.max(1, Number(map.kitchen_alert_minutes ?? 10) || 10),
     };
   },
 
@@ -844,6 +871,8 @@ export const settings = {
     upsertSetting('currency', next.currency);
     upsertSetting('service_charge_mode', next.service_charge_mode);
     upsertSetting('service_charge_bps', String(next.service_charge_bps));
+    upsertSetting('kitchen_print_mode', next.kitchen_print_mode);
+    upsertSetting('kitchen_alert_minutes', String(next.kitchen_alert_minutes));
     return next;
   },
 };

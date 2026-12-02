@@ -8,6 +8,7 @@ import { Limits } from '../../validation/limits';
 
 export const categoryNameBody = z.object({
   name: z.string().trim().min(1).max(Limits.categoryName),
+  station: z.string().trim().min(1).max(40).nullable().optional(),
 });
 
 function emitUpdated(): void {
@@ -26,7 +27,7 @@ export const categoryRoutes: FastifyPluginAsync = async (app) => {
     if (categories.getByName(body.name)) {
       throw new HttpError(409, 'A category with that name already exists');
     }
-    const created = categories.insert(body.name);
+    const created = categories.insert(body.name, body.station);
     emitUpdated();
     return reply.status(201).send({ category: created });
   });
@@ -39,7 +40,7 @@ export const categoryRoutes: FastifyPluginAsync = async (app) => {
     if (clash && clash.id !== id) {
       throw new HttpError(409, 'A category with that name already exists');
     }
-    const updated = categories.update(id, body.name);
+    const updated = categories.update(id, body.name, body.station);
     if (!updated) {
       throw new HttpError(404, 'Category not found');
     }

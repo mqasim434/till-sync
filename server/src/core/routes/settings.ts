@@ -26,6 +26,8 @@ export const settingsPatchBody = z.object({
   currency: z.enum(['PKR', 'USD', 'EUR', 'GBP', 'AED', 'SAR', 'INR']).optional(),
   service_charge_mode: z.enum(['manual', 'fixed']).optional(),
   service_charge_bps: z.number().int().min(0).max(10000).optional(),
+  kitchen_print_mode: z.enum(['always', 'when_no_kds', 'never']).optional(),
+  kitchen_alert_minutes: z.number().int().min(1).max(120).optional(),
 });
 
 const bankQrBody = z.object({

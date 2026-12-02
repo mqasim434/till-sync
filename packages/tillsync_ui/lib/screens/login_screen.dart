@@ -67,6 +67,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       final all = await ref.read(localDbProvider).listUsers();
       final filtered = all.where((u) {
         if (!u.active) return false;
+        if (isKitchenApp) {
+          return u.role == UserRole.kitchen || u.role == UserRole.admin;
+        }
+        if (isWaiterApp) {
+          return u.role == UserRole.waiter || u.role == UserRole.admin;
+        }
         return roleAllowedOnDevice(
           isWaiterDevice: isWaiterDevice,
           isAdmin: u.role == UserRole.admin,

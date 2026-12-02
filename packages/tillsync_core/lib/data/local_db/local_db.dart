@@ -195,6 +195,7 @@ class LocalDb {
                 id: Value(item.id),
                 name: Value(item.name),
                 sortOrder: Value(item.sortOrder),
+                station: Value(item.station),
               ),
             );
       }
@@ -379,7 +380,12 @@ class LocalDb {
   }
 
   models.MenuCategory _mapCategory(Category row) {
-    return models.MenuCategory(id: row.id, name: row.name, sortOrder: row.sortOrder);
+    return models.MenuCategory(
+      id: row.id,
+      name: row.name,
+      sortOrder: row.sortOrder,
+      station: row.station,
+    );
   }
 
   Future<List<models.StaffUser>> listUsers() async {
@@ -390,6 +396,12 @@ class LocalDb {
   Future<models.StaffUser?> findUserByName(String name) async {
     final row = await (db.select(db.users)..where((t) => t.name.lower().equals(name.toLowerCase()))).getSingleOrNull();
     return row == null ? null : _mapUser(row);
+  }
+
+  Future<models.Order?> getOrder(String id) async {
+    final row = await (db.select(db.orders)..where((t) => t.id.equals(id))).getSingleOrNull();
+    if (row == null) return null;
+    return _orderWithItems(row);
   }
 
   Future<void> upsertOrderFromHost(models.Order order) async {
@@ -414,6 +426,10 @@ class LocalDb {
               paymentStatus: Value(order.paymentStatus.apiName),
               paidAt: Value(order.paidAt),
               displayNo: Value(order.displayNo),
+              kitchenStatus: Value(order.kitchenStatus.apiName),
+              kitchenStartedAt: Value(order.kitchenStartedAt),
+              kitchenReadyAt: Value(order.kitchenReadyAt),
+              kitchenServedAt: Value(order.kitchenServedAt),
             ),
           );
       // Replace items fully — edit/sync can change line ids, so upsert alone duplicates.
@@ -706,6 +722,10 @@ class LocalDb {
       paymentStatus: models.PaymentStatus.fromName(row.paymentStatus),
       paidAt: row.paidAt,
       displayNo: row.displayNo,
+      kitchenStatus: models.KitchenStatus.fromName(row.kitchenStatus),
+      kitchenStartedAt: row.kitchenStartedAt,
+      kitchenReadyAt: row.kitchenReadyAt,
+      kitchenServedAt: row.kitchenServedAt,
     );
   }
 

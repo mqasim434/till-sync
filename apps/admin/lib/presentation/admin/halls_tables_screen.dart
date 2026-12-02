@@ -250,6 +250,19 @@ class _HallsTablesScreenState extends ConsumerState<HallsTablesScreen> {
     if (order.isCancelled) return 'Cancelled';
     if (order.isPaid) return 'Paid';
     if (order.isBillPrinted) return 'Billed, unpaid';
+    final kitchenOn = ref.read(modulesProvider.notifier).isActive('kitchen');
+    if (kitchenOn) {
+      switch (order.kitchenStatus) {
+        case KitchenStatus.queued:
+          return 'Kitchen · New';
+        case KitchenStatus.preparing:
+          return 'Preparing';
+        case KitchenStatus.ready:
+          return 'Ready to serve';
+        case KitchenStatus.served:
+          break;
+      }
+    }
     return 'Open';
   }
 

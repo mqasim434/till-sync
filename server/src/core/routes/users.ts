@@ -12,14 +12,14 @@ const allowedModulesSchema = z.array(z.string().min(1)).nullable().optional();
 export const userCreateBody = z.object({
   name: z.string().min(1).max(Limits.userName),
   pin: z.string().min(Limits.pinMin).max(Limits.pinMax),
-  role: z.enum(['admin', 'waiter']).default('waiter'),
+  role: z.enum(['admin', 'waiter', 'kitchen']).default('waiter'),
   allowed_modules: allowedModulesSchema,
 });
 
 export const userPatchBody = z.object({
   name: z.string().min(1).max(Limits.userName).optional(),
   pin: z.string().min(Limits.pinMin).max(Limits.pinMax).optional(),
-  role: z.enum(['admin', 'waiter']).optional(),
+  role: z.enum(['admin', 'waiter', 'kitchen']).optional(),
   active: z.boolean().optional(),
   allowed_modules: allowedModulesSchema,
 });

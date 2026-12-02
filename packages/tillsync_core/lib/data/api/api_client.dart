@@ -340,6 +340,52 @@ class ApiClient {
     }
   }
 
+  Future<List<Order>> fetchKitchenTickets({String? station}) async {
+    try {
+      final res = await _dio.get<Map<String, dynamic>>(
+        '/api/kitchen/tickets',
+        queryParameters: {
+          if (station != null && station.isNotEmpty) 'station': station,
+        },
+      );
+      final list = res.data?['tickets'] as List<dynamic>? ?? [];
+      final out = <Order>[];
+      for (final e in list) {
+        if (e is! Map) continue;
+        try {
+          out.add(Order.fromJson(Map<String, dynamic>.from(e)));
+        } catch (_) {}
+      }
+      return out;
+    } on DioException catch (e) {
+      throw ApiException(messageFromDio(e));
+    }
+  }
+
+  Future<List<String>> fetchKitchenStations() async {
+    try {
+      final res = await _dio.get<Map<String, dynamic>>('/api/kitchen/stations');
+      final list = res.data?['stations'] as List<dynamic>? ?? [];
+      return list.map((e) => e.toString()).where((e) => e.isNotEmpty).toList();
+    } on DioException catch (e) {
+      throw ApiException(messageFromDio(e));
+    }
+  }
+
+  Future<Order> patchKitchenTicket(String orderId, KitchenStatus status) async {
+    try {
+      final res = await _dio.patch<Map<String, dynamic>>(
+        '/api/kitchen/tickets/$orderId',
+        data: {'status': status.apiName},
+      );
+      final ticket = res.data?['ticket'];
+      if (ticket is! Map) throw ApiException('Invalid kitchen ticket response');
+      return Order.fromJson(Map<String, dynamic>.from(ticket));
+    } on DioException catch (e) {
+      throw ApiException(messageFromDio(e));
+    }
+  }
+
   Future<List<Order>> fetchOrders({String? date, String? from, String? to}) async {
     try {
       final res = await _dio.get<Map<String, dynamic>>(
@@ -457,9 +503,17 @@ class ApiClient {
   }
 
   Future<StaffUser> createWaiter({required String name, required String pin}) async {
+    return createUser(name: name, pin: pin, role: UserRole.waiter);
+  }
+
+  Future<StaffUser> createUser({
+    required String name,
+    required String pin,
+    required UserRole role,
+  }) async {
     final res = await _dio.post<Map<String, dynamic>>(
       '/api/users',
-      data: {'name': name, 'pin': pin, 'role': 'waiter'},
+      data: {'name': name, 'pin': pin, 'role': role.name},
     );
     return StaffUser.fromJson(res.data?['user'] as Map<String, dynamic>);
   }

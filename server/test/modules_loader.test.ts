@@ -58,7 +58,7 @@ describe('module loader', () => {
     const health = await app.inject({ method: 'GET', url: '/api/health' });
     expect(health.statusCode).toBe(200);
     const body = health.json() as { api_version: number; features: string[]; modules: string[] };
-    expect(body.api_version).toBe(8);
+    expect(body.api_version).toBe(9);
     expect(body.modules).toEqual(expect.arrayContaining(['core', 'waiter']));
     expect(body.features).toEqual(expect.arrayContaining(['core', 'waiter', 'mark-paid']));
 

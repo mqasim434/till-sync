@@ -59,6 +59,11 @@ class Orders extends Table {
       text().named('payment_status').withDefault(const Constant('unpaid'))();
   TextColumn get paidAt => text().named('paid_at').nullable()();
   IntColumn get displayNo => integer().named('display_no').nullable()();
+  TextColumn get kitchenStatus =>
+      text().named('kitchen_status').withDefault(const Constant('queued'))();
+  TextColumn get kitchenStartedAt => text().named('kitchen_started_at').nullable()();
+  TextColumn get kitchenReadyAt => text().named('kitchen_ready_at').nullable()();
+  TextColumn get kitchenServedAt => text().named('kitchen_served_at').nullable()();
 
   @override
   Set<Column<Object>> get primaryKey => {id};
@@ -92,6 +97,7 @@ class Categories extends Table {
   TextColumn get id => text()();
   TextColumn get name => text()();
   IntColumn get sortOrder => integer().named('sort_order').withDefault(const Constant(0))();
+  TextColumn get station => text().nullable()();
 
   @override
   Set<Column<Object>> get primaryKey => {id};
@@ -163,7 +169,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(QueryExecutor e) : super(e);
 
   @override
-  int get schemaVersion => 14;
+  int get schemaVersion => 15;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -207,6 +213,15 @@ class AppDatabase extends _$AppDatabase {
             await m.createTable(ingredients);
             await m.createTable(recipes);
             await m.createTable(recipeLines);
+          }
+          if (from < 15) {
+            await tryAlter(
+              "ALTER TABLE orders ADD COLUMN kitchen_status TEXT NOT NULL DEFAULT 'queued'",
+            );
+            await tryAlter('ALTER TABLE orders ADD COLUMN kitchen_started_at TEXT');
+            await tryAlter('ALTER TABLE orders ADD COLUMN kitchen_ready_at TEXT');
+            await tryAlter('ALTER TABLE orders ADD COLUMN kitchen_served_at TEXT');
+            await tryAlter('ALTER TABLE categories ADD COLUMN station TEXT');
           }
         },
         beforeOpen: (details) async {

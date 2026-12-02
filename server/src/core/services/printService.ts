@@ -1,6 +1,8 @@
 import { CharacterSet, PrinterTypes, ThermalPrinter } from 'node-thermal-printer';
 import { products, settings } from '../db/index';
+import { isModuleEnabled } from '../modules';
 import type { OrderWithItems } from '../../types';
+import { hasRecentKitchenDevice } from '../../modules/kitchen/service';
 import {
   getBankQrPrintBuffer,
   hasBankQr,
@@ -12,6 +14,15 @@ import {
   listWindowsPrinters,
   resolveThermalPrinterName,
 } from './windowsPrinter';
+
+/** When kitchen module is off, always print (today's behaviour). */
+export function shouldPrintKitchenTicket(): boolean {
+  if (!isModuleEnabled('kitchen')) return true;
+  const mode = settings.get().kitchen_print_mode;
+  if (mode === 'always') return true;
+  if (mode === 'never') return false;
+  return !hasRecentKitchenDevice();
+}
 
 /** 80mm paper ≈ 48 characters with Font A. */
 const RECEIPT_WIDTH = 48;
@@ -369,7 +380,7 @@ export async function printOrderReceipts(
     }
   }
 
-  if (wantKitchen) {
+  if (wantKitchen && shouldPrintKitchenTicket()) {
     try {
       kitchenOk = await printKitchenTicket(order);
     } catch (err) {
@@ -378,6 +389,8 @@ export async function printOrderReceipts(
       error = error ? `${error}; ${msg}` : msg;
       console.warn('[print] kitchen ticket failed for', order.id, msg);
     }
+  } else if (wantKitchen) {
+    kitchenOk = true;
   }
 
   return { customer: customerOk, kitchen: kitchenOk, error };

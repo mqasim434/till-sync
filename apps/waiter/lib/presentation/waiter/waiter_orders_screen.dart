@@ -313,6 +313,10 @@ class _OrderCard extends StatelessWidget {
                     ),
                   ),
                   StatusBadge(kind: kind, label: badgeLabel),
+                  if (order.kitchenStatus == KitchenStatus.ready) ...[
+                    const SizedBox(width: 6),
+                    const StatusBadge(kind: StatusBadgeKind.kitchenReady),
+                  ],
                 ],
               ),
               const SizedBox(height: 6),
@@ -410,7 +414,7 @@ class WaiterOrderDetailScreen extends ConsumerWidget {
   }
 }
 
-class _WaiterOrderDetailPane extends StatelessWidget {
+class _WaiterOrderDetailPane extends ConsumerWidget {
   const _WaiterOrderDetailPane({
     required this.order,
     required this.currency,
@@ -422,7 +426,10 @@ class _WaiterOrderDetailPane extends StatelessWidget {
   final bool phone;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(modulesProvider);
+    ref.watch(licenseProvider);
+    final kitchenOn = ref.read(modulesProvider.notifier).isActive('kitchen');
     final created = DateTime.tryParse(order.createdAt)?.toLocal();
     final time = created == null ? '' : DateFormat('h:mm a').format(created);
     final waiting = order.syncedAt == null || order.syncedAt!.isEmpty;
@@ -433,6 +440,9 @@ class _WaiterOrderDetailPane extends StatelessWidget {
           waitingToSync: waiting && !order.isCancelled && !order.isPaid,
         ) ??
         StatusBadgeKind.open;
+    final kitchenBadge = kitchenOn && !order.isCancelled
+        ? StatusBadge.fromKitchenStatus(order.kitchenStatus)
+        : null;
 
     final tableBit = order.tableNumber?.isNotEmpty == true ? order.tableNumber! : null;
     final headerMeta = [
@@ -445,6 +455,53 @@ class _WaiterOrderDetailPane extends StatelessWidget {
     return ListView(
       padding: EdgeInsets.fromLTRB(phone ? 16 : 28, phone ? 12 : 24, phone ? 16 : 28, 32),
       children: [
+        if (kitchenOn && order.kitchenStatus == KitchenStatus.ready) ...[
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFFDDF0E6),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFF1E5A3E).withValues(alpha: 0.25)),
+            ),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Ready to serve',
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontWeight: FontWeight.w700,
+                      fontSize: 16,
+                      color: Color(0xFF1E5A3E),
+                    ),
+                  ),
+                ),
+                FilledButton(
+                  onPressed: () async {
+                    try {
+                      final updated = await ref
+                          .read(apiClientProvider)
+                          .patchKitchenTicket(order.id, KitchenStatus.served);
+                      await ref.read(localDbProvider).upsertOrderFromHost(updated);
+                    } catch (e) {
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('Could not mark served: $e')),
+                      );
+                    }
+                  },
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF1E5A3E),
+                    minimumSize: const Size(0, 40),
+                  ),
+                  child: const Text('Mark served'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+        ],
         if (!phone)
           Row(
             children: [
@@ -461,6 +518,10 @@ class _WaiterOrderDetailPane extends StatelessWidget {
                 kind: kind,
                 label: kind == StatusBadgeKind.unpaid ? 'Billed' : null,
               ),
+              if (kitchenBadge != null) ...[
+                const SizedBox(width: 8),
+                StatusBadge(kind: kitchenBadge),
+              ],
               const Spacer(),
               Text(
                 headerMeta,

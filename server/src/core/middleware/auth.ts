@@ -39,6 +39,31 @@ export function requireAdmin(request: FastifyRequest): AuthContext {
   return auth;
 }
 
+/** Kitchen display staff or admin. */
+export function requireKitchenAccess(request: FastifyRequest): AuthContext {
+  const auth = requireAuth(request);
+  if (auth.role !== 'kitchen' && auth.role !== 'admin') {
+    throw new HttpError(403, 'Kitchen access only');
+  }
+  return auth;
+}
+
+/** Block kitchen-role users from non-kitchen APIs. */
+export function rejectKitchenOnlyRoutes(request: FastifyRequest): void {
+  if (!request.auth || request.auth.role !== 'kitchen') return;
+  const path = request.url.split('?')[0] ?? '';
+  const allowed =
+    path.startsWith('/api/kitchen') ||
+    path === '/api/health' ||
+    path === '/api/auth/login' ||
+    path.startsWith('/api/modules') ||
+    path.startsWith('/api/license') ||
+    (path === '/api/settings' && request.method === 'GET');
+  if (!allowed) {
+    throw new HttpError(403, 'Kitchen staff can only use kitchen routes');
+  }
+}
+
 export function sendForbidden(reply: FastifyReply): FastifyReply {
   return reply.status(403).send({ error: 'Admin only' });
 }

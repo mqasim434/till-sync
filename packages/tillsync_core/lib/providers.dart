@@ -32,6 +32,7 @@ final apiClientProvider = Provider<ApiClient>((ref) {
   final app = switch (tillsyncAppId) {
     TillSyncAppId.admin => 'counter',
     TillSyncAppId.waiter => 'waiter',
+    TillSyncAppId.kitchen => 'kitchen',
   };
   api.setDeviceHeaders(deviceId: deviceId, app: app);
   return api;

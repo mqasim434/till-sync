@@ -138,17 +138,20 @@ class MenuCategory {
     required this.id,
     required this.name,
     this.sortOrder = 0,
+    this.station,
   });
 
   final String id;
   final String name;
   final int sortOrder;
+  final String? station;
 
   factory MenuCategory.fromJson(Map<String, dynamic> json) {
     return MenuCategory(
       id: json['id'] as String,
       name: json['name'] as String,
       sortOrder: (json['sort_order'] as num?)?.toInt() ?? 0,
+      station: json['station'] as String?,
     );
   }
 }
@@ -250,6 +253,10 @@ class Order {
     this.paymentStatus = PaymentStatus.unpaid,
     this.paidAt,
     this.displayNo,
+    this.kitchenStatus = KitchenStatus.queued,
+    this.kitchenStartedAt,
+    this.kitchenReadyAt,
+    this.kitchenServedAt,
   });
 
   final String id;
@@ -272,6 +279,10 @@ class Order {
   final PaymentStatus paymentStatus;
   final String? paidAt;
   final int? displayNo;
+  final KitchenStatus kitchenStatus;
+  final String? kitchenStartedAt;
+  final String? kitchenReadyAt;
+  final String? kitchenServedAt;
 
   bool get isCancelled => status == 'cancelled';
   bool get isOnline => source == OrderSource.online;
@@ -333,6 +344,45 @@ class Order {
       paymentStatus: PaymentStatus.fromName(optStr(json['payment_status'])),
       paidAt: optStr(json['paid_at']),
       displayNo: _parseDisplayNo(json),
+      kitchenStatus: KitchenStatus.fromName(optStr(json['kitchen_status'])),
+      kitchenStartedAt: optStr(json['kitchen_started_at']),
+      kitchenReadyAt: optStr(json['kitchen_ready_at']),
+      kitchenServedAt: optStr(json['kitchen_served_at']),
+    );
+  }
+
+  Order copyWith({
+    KitchenStatus? kitchenStatus,
+    String? kitchenStartedAt,
+    String? kitchenReadyAt,
+    String? kitchenServedAt,
+    List<OrderItem>? items,
+  }) {
+    return Order(
+      id: id,
+      placedByUserId: placedByUserId,
+      tableNumber: tableNumber,
+      tableId: tableId,
+      status: status,
+      totalCents: totalCents,
+      serviceChargeCents: serviceChargeCents,
+      note: note,
+      createdAt: createdAt,
+      cancelledAt: cancelledAt,
+      cancelledByUserId: cancelledByUserId,
+      syncedAt: syncedAt,
+      printedAt: printedAt,
+      placedByName: placedByName,
+      items: items ?? this.items,
+      source: source,
+      orderType: orderType,
+      paymentStatus: paymentStatus,
+      paidAt: paidAt,
+      displayNo: displayNo,
+      kitchenStatus: kitchenStatus ?? this.kitchenStatus,
+      kitchenStartedAt: kitchenStartedAt ?? this.kitchenStartedAt,
+      kitchenReadyAt: kitchenReadyAt ?? this.kitchenReadyAt,
+      kitchenServedAt: kitchenServedAt ?? this.kitchenServedAt,
     );
   }
 }
@@ -550,6 +600,8 @@ class HostSettings {
     required this.currency,
     this.serviceChargeMode = ServiceChargeMode.manual,
     this.serviceChargeBps = 0,
+    this.kitchenPrintMode = 'when_no_kds',
+    this.kitchenAlertMinutes = 10,
     this.hasBankQr = false,
     required this.lanIp,
     required this.port,
@@ -567,6 +619,9 @@ class HostSettings {
   final String currency;
   final ServiceChargeMode serviceChargeMode;
   final int serviceChargeBps;
+  /// always | when_no_kds | never
+  final String kitchenPrintMode;
+  final int kitchenAlertMinutes;
   final bool hasBankQr;
   final String lanIp;
   final int port;
@@ -577,6 +632,7 @@ class HostSettings {
   factory HostSettings.fromJson(Map<String, dynamic> json) {
     final network = json['network'] as Map<String, dynamic>? ?? {};
     final backup = json['backup'] as Map<String, dynamic>? ?? {};
+    final mode = json['kitchen_print_mode'] as String? ?? 'when_no_kds';
     return HostSettings(
       restaurantName: json['restaurant_name'] as String? ?? 'TillSync',
       contactPhone: json['contact_phone'] as String? ?? '',
@@ -587,6 +643,10 @@ class HostSettings {
       currency: json['currency'] as String? ?? 'PKR',
       serviceChargeMode: ServiceChargeMode.fromName(json['service_charge_mode'] as String?),
       serviceChargeBps: (json['service_charge_bps'] as num?)?.toInt() ?? 0,
+      kitchenPrintMode: mode == 'always' || mode == 'never' || mode == 'when_no_kds'
+          ? mode
+          : 'when_no_kds',
+      kitchenAlertMinutes: (json['kitchen_alert_minutes'] as num?)?.toInt() ?? 10,
       hasBankQr: json['has_bank_qr'] as bool? ?? false,
       lanIp: network['lan_ip'] as String? ?? '',
       port: (network['port'] as num?)?.toInt() ?? 3000,
@@ -606,6 +666,8 @@ class HostSettings {
     String? currency,
     ServiceChargeMode? serviceChargeMode,
     int? serviceChargeBps,
+    String? kitchenPrintMode,
+    int? kitchenAlertMinutes,
     bool? hasBankQr,
     String? lanIp,
     int? port,
@@ -623,6 +685,8 @@ class HostSettings {
       currency: currency ?? this.currency,
       serviceChargeMode: serviceChargeMode ?? this.serviceChargeMode,
       serviceChargeBps: serviceChargeBps ?? this.serviceChargeBps,
+      kitchenPrintMode: kitchenPrintMode ?? this.kitchenPrintMode,
+      kitchenAlertMinutes: kitchenAlertMinutes ?? this.kitchenAlertMinutes,
       hasBankQr: hasBankQr ?? this.hasBankQr,
       lanIp: lanIp ?? this.lanIp,
       port: port ?? this.port,
@@ -642,9 +706,41 @@ enum ServiceChargeMode {
 
 enum UserRole {
   admin,
-  waiter;
+  waiter,
+  kitchen;
 
-  static UserRole fromName(String name) => name == 'admin' ? UserRole.admin : UserRole.waiter;
+  static UserRole fromName(String name) {
+    switch (name) {
+      case 'admin':
+        return UserRole.admin;
+      case 'kitchen':
+        return UserRole.kitchen;
+      default:
+        return UserRole.waiter;
+    }
+  }
+}
+
+enum KitchenStatus {
+  queued,
+  preparing,
+  ready,
+  served;
+
+  String get apiName => name;
+
+  static KitchenStatus fromName(String? name) {
+    switch (name) {
+      case 'preparing':
+        return KitchenStatus.preparing;
+      case 'ready':
+        return KitchenStatus.ready;
+      case 'served':
+        return KitchenStatus.served;
+      default:
+        return KitchenStatus.queued;
+    }
+  }
 }
 
 enum LinkState { connecting, online, offline }
