@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { users } from '../db/index';
 import { requireAuth } from '../middleware/auth';
 import { authenticateUser } from '../services/authService';
+import { publicUserJson } from './users';
 import { Limits } from '../../validation/limits';
 
 export const loginBody = z.object({
@@ -19,6 +20,11 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
 
   app.get('/api/auth/cache', async (request, reply) => {
     requireAuth(request);
-    return reply.send({ users: users.listWithHashes() });
+    return reply.send({
+      users: users.listWithHashes().map((u) => ({
+        ...publicUserJson(u),
+        pin_hash: u.pin_hash,
+      })),
+    });
   });
 };

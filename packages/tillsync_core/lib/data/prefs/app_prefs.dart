@@ -14,6 +14,7 @@ class AppPrefs {
   static const _host = 'host_base_url';
   static const _hostId = 'host_id';
   static const _deviceId = 'device_id';
+  static const _allowedModules = 'allowed_modules';
 
   static Future<AppPrefs> init() async {
     final prefs = await SharedPreferences.getInstance();
@@ -33,6 +34,16 @@ class AppPrefs {
 
   DeviceSession read() {
     final roleRaw = _prefs.getString(_role);
+    final allowedRaw = _prefs.getString(_allowedModules);
+    List<String>? allowed;
+    if (allowedRaw != null && allowedRaw.isNotEmpty) {
+      try {
+        final decoded = allowedRaw.split(',').where((e) => e.isNotEmpty).toList();
+        allowed = decoded;
+      } catch (_) {
+        allowed = null;
+      }
+    }
     return DeviceSession(
       userId: _prefs.getString(_userId),
       name: _prefs.getString(_name),
@@ -43,6 +54,7 @@ class AppPrefs {
               : null,
       hostBaseUrl: _prefs.getString(_host),
       hostId: _prefs.getString(_hostId),
+      allowedModules: allowed,
     );
   }
 
@@ -56,6 +68,11 @@ class AppPrefs {
     }
     await _setOrRemove(_host, session.hostBaseUrl);
     await _setOrRemove(_hostId, session.hostId);
+    if (session.allowedModules == null) {
+      await _prefs.remove(_allowedModules);
+    } else {
+      await _prefs.setString(_allowedModules, session.allowedModules!.join(','));
+    }
   }
 
   Future<void> _setOrRemove(String key, String? value) async {

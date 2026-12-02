@@ -95,8 +95,15 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
     final productsAsync = ref.watch(productsProvider);
     final products = productsAsync.maybeWhen(data: (v) => v, orElse: () => <Product>[]);
     final managed = ref.watch(categoriesProvider).maybeWhen(data: (v) => v, orElse: () => <MenuCategory>[]);
-    final recipes = ref.watch(recipesProvider).maybeWhen(data: (v) => v, orElse: () => <Recipe>[]);
-    final ingredients = ref.watch(ingredientsProvider).maybeWhen(data: (v) => v, orElse: () => <Ingredient>[]);
+    ref.watch(modulesProvider);
+    ref.watch(licenseProvider);
+    final inventoryOn = ref.read(modulesProvider.notifier).isActive('inventory');
+    final recipes = inventoryOn
+        ? ref.watch(recipesProvider).maybeWhen(data: (v) => v, orElse: () => <Recipe>[])
+        : <Recipe>[];
+    final ingredients = inventoryOn
+        ? ref.watch(ingredientsProvider).maybeWhen(data: (v) => v, orElse: () => <Ingredient>[])
+        : <Ingredient>[];
     final currency = ref.watch(currencyProvider);
     final dbError = productsAsync.hasError ? productsAsync.error.toString() : null;
     final categories = <String>{
@@ -264,13 +271,16 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                       )
                     : LayoutBuilder(
                         builder: (context, constraints) {
+                          final minWidth = inventoryOn ? 820.0 : 700.0;
                           return SingleChildScrollView(
                             scrollDirection: Axis.horizontal,
                             child: SizedBox(
-                              width: constraints.maxWidth < 820 ? 820 : constraints.maxWidth,
+                              width: constraints.maxWidth < minWidth
+                                  ? minWidth
+                                  : constraints.maxWidth,
                               child: Column(
                                 children: [
-                                  const _ProductsTableHeader(),
+                                  _ProductsTableHeader(showStock: inventoryOn),
                                   Expanded(
                                     child: ListView.builder(
                                       itemCount: rows.length,
@@ -279,10 +289,18 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                                         return _ProductRow(
                                           product: p,
                                           sizesLabel: _sizesLabel(p, currency),
-                                          stock: _stockCell(p, recipes, ingredients),
+                                          stock: inventoryOn
+                                              ? _stockCell(p, recipes, ingredients)
+                                              : null,
                                           onToggle: (v) => _toggle(p, v),
                                           onEdit: () => _edit(p),
-                                          onRecipe: () => showProductRecipeDialog(context, ref, p),
+                                          onRecipe: inventoryOn
+                                              ? () => showProductRecipeDialog(
+                                                    context,
+                                                    ref,
+                                                    p,
+                                                  )
+                                              : null,
                                           onDelete: () => _delete(p),
                                         );
                                       },
@@ -298,13 +316,14 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
             ),
           ),
         ),
-        const Padding(
-          padding: EdgeInsets.fromLTRB(24, 0, 24, 16),
-          child: Text(
-            'Tip: track cold drinks with product quantity. For dishes, set a Recipe (ingredients) and manage stock under Stock.',
-            style: TextStyle(fontFamily: 'Inter', fontSize: 12, color: AppColors.textSubtle),
+        if (inventoryOn)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(24, 0, 24, 16),
+            child: Text(
+              'Tip: track cold drinks with product quantity. For dishes, set a Recipe (ingredients) and manage stock under Stock.',
+              style: TextStyle(fontFamily: 'Inter', fontSize: 12, color: AppColors.textSubtle),
+            ),
           ),
-        ),
       ],
     );
   }
@@ -389,6 +408,7 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
   Future<void> _edit(Product? existing) async {
     await _refreshCategories();
     if (!mounted) return;
+    final inventoryOn = ref.read(modulesProvider.notifier).isActive('inventory');
     final managed = ref.read(categoriesProvider).maybeWhen(data: (v) => v, orElse: () => <MenuCategory>[]);
     // LinkedHashSet keeps order and avoids duplicate DropdownMenuItem values
     // (product.category often already exists in managed categories).
@@ -406,7 +426,7 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
     }
     final description = TextEditingController(text: existing?.description ?? '');
     var available = existing?.available ?? true;
-    var trackQty = existing?.trackQty ?? true;
+    var trackQty = inventoryOn ? (existing?.trackQty ?? true) : false;
     var imageUrl = existing?.imageUrl;
     final variants = [
       for (final v in existing?.variants ?? const <ProductVariant>[])
@@ -484,23 +504,25 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                     value: available,
                     onChanged: (v) => setLocal(() => available = v),
                   ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Track quantity'),
-                    subtitle: const Text(
-                      'On: Stock tab controls qty (or recipe stock). Off: keep selling even at zero.',
-                    ),
-                    value: trackQty,
-                    onChanged: (v) => setLocal(() => trackQty = v),
-                  ),
-                  if (trackQty)
-                    const Padding(
-                      padding: EdgeInsets.only(bottom: 4),
-                      child: Text(
-                        'Add or adjust stock under Stock. Recipe dishes use linked ingredients; standalone items (e.g. cold drinks) are stocked as products.',
-                        style: TextStyle(fontFamily: 'Inter', fontSize: 12, color: AppColors.textSubtle),
+                  if (inventoryOn) ...[
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Track quantity'),
+                      subtitle: const Text(
+                        'On: Stock tab controls qty (or recipe stock). Off: keep selling even at zero.',
                       ),
+                      value: trackQty,
+                      onChanged: (v) => setLocal(() => trackQty = v),
                     ),
+                    if (trackQty)
+                      const Padding(
+                        padding: EdgeInsets.only(bottom: 4),
+                        child: Text(
+                          'Add or adjust stock under Stock. Recipe dishes use linked ingredients; standalone items (e.g. cold drinks) are stocked as products.',
+                          style: TextStyle(fontFamily: 'Inter', fontSize: 12, color: AppColors.textSubtle),
+                        ),
+                      ),
+                  ],
                   const SizedBox(height: 16),
                   Row(
                     children: [
@@ -851,7 +873,9 @@ class _CategoryChip extends StatelessWidget {
 }
 
 class _ProductsTableHeader extends StatelessWidget {
-  const _ProductsTableHeader();
+  const _ProductsTableHeader({this.showStock = true});
+
+  final bool showStock;
 
   @override
   Widget build(BuildContext context) {
@@ -864,14 +888,15 @@ class _ProductsTableHeader extends StatelessWidget {
     return Container(
       color: AppColors.background,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: const Row(
+      child: Row(
         children: [
-          Expanded(flex: 4, child: Text('Product', style: style)),
-          Expanded(flex: 2, child: Text('Category', style: style)),
-          Expanded(flex: 4, child: Text('Sizes and prices', style: style)),
-          Expanded(flex: 2, child: Text('Stock', style: style)),
-          Expanded(flex: 2, child: Text('Available', style: style)),
-          SizedBox(
+          const Expanded(flex: 4, child: Text('Product', style: style)),
+          const Expanded(flex: 2, child: Text('Category', style: style)),
+          const Expanded(flex: 4, child: Text('Sizes and prices', style: style)),
+          if (showStock)
+            const Expanded(flex: 2, child: Text('Stock', style: style)),
+          const Expanded(flex: 2, child: Text('Available', style: style)),
+          const SizedBox(
             width: 56,
             child: Align(
               alignment: Alignment.centerRight,
@@ -888,19 +913,19 @@ class _ProductRow extends StatelessWidget {
   const _ProductRow({
     required this.product,
     required this.sizesLabel,
-    required this.stock,
+    this.stock,
     required this.onToggle,
     required this.onEdit,
-    required this.onRecipe,
+    this.onRecipe,
     required this.onDelete,
   });
 
   final Product product;
   final String sizesLabel;
-  final Widget stock;
+  final Widget? stock;
   final ValueChanged<bool> onToggle;
   final VoidCallback onEdit;
-  final VoidCallback onRecipe;
+  final VoidCallback? onRecipe;
   final VoidCallback onDelete;
 
   @override
@@ -989,7 +1014,8 @@ class _ProductRow extends StatelessWidget {
               ),
             ),
           ),
-          Expanded(flex: 2, child: Align(alignment: Alignment.centerLeft, child: stock)),
+          if (stock != null)
+            Expanded(flex: 2, child: Align(alignment: Alignment.centerLeft, child: stock)),
           Expanded(
             flex: 2,
             child: Align(
@@ -1012,13 +1038,14 @@ class _ProductRow extends StatelessWidget {
                 tooltip: 'Edit ${product.name}',
                 onSelected: (v) {
                   if (v == 'edit') onEdit();
-                  if (v == 'recipe') onRecipe();
+                  if (v == 'recipe') onRecipe?.call();
                   if (v == 'delete') onDelete();
                 },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'edit', child: Text('Edit')),
-                  PopupMenuItem(value: 'recipe', child: Text('Recipe')),
-                  PopupMenuItem(
+                itemBuilder: (_) => [
+                  const PopupMenuItem(value: 'edit', child: Text('Edit')),
+                  if (onRecipe != null)
+                    const PopupMenuItem(value: 'recipe', child: Text('Recipe')),
+                  const PopupMenuItem(
                     value: 'delete',
                     child: Text('Delete', style: TextStyle(color: AppColors.danger)),
                   ),

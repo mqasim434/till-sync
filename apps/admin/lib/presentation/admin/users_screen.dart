@@ -146,6 +146,114 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
     }
   }
 
+  static const _appChoices = <(String id, String label)>[
+    ('core', 'Core POS (booth, menu, orders, users)'),
+    ('tables', 'Tables'),
+    ('inventory', 'Stock'),
+    ('staff', 'Staff'),
+    ('expenses', 'Expenses'),
+    ('reports', 'Sales & analytics'),
+  ];
+
+  Future<void> _editApps(StaffUser user) async {
+    final licensed = ref.read(licenseProvider).modules.toSet();
+    final initial = user.allowedModules == null
+        ? <String>{...licensed, 'core'}
+        : user.allowedModules!.toSet();
+    final selected = {...initial};
+    var useDefault = user.allowedModules == null;
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setLocal) {
+            return AlertDialog(
+              title: Text('Apps for ${user.name}'),
+              content: SizedBox(
+                width: 420,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    CheckboxListTile(
+                      value: useDefault,
+                      title: const Text('All licensed modules (role default)'),
+                      controlAffinity: ListTileControlAffinity.leading,
+                      onChanged: (v) => setLocal(() {
+                        useDefault = v ?? true;
+                        if (useDefault) selected
+                          ..clear()
+                          ..addAll(licensed)
+                          ..add('core');
+                      }),
+                    ),
+                    const Divider(),
+                    for (final (id, label) in _appChoices)
+                      CheckboxListTile(
+                        value: selected.contains(id),
+                        title: Text(label),
+                        subtitle: licensed.contains(id) || id == 'core'
+                            ? null
+                            : const Text('Not in this license'),
+                        controlAffinity: ListTileControlAffinity.leading,
+                        onChanged: useDefault
+                            ? null
+                            : (v) => setLocal(() {
+                                  if (v == true) {
+                                    selected.add(id);
+                                  } else {
+                                    selected.remove(id);
+                                  }
+                                }),
+                      ),
+                    if (user.role == UserRole.admin)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 8),
+                        child: Text(
+                          'Admins always see Settings.',
+                          style: TextStyle(
+                            fontFamily: 'Inter',
+                            fontSize: 12,
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+              ],
+            );
+          },
+        );
+      },
+    );
+    if (ok != true) return;
+    try {
+      await ref.read(apiClientProvider).patchUser(user.id, {
+        'allowed_modules': useDefault ? null : selected.toList(),
+      });
+      await _load();
+      final session = ref.read(sessionProvider);
+      if (session.userId == user.id) {
+        await ref.read(sessionProvider.notifier).login(
+              userId: user.id,
+              name: user.name,
+              role: user.role,
+              allowedModules: useDefault ? null : selected.toList(),
+            );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not save apps: $e')),
+      );
+    }
+  }
+
   String _initials(String name) {
     final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
     if (parts.isEmpty) return '?';
@@ -192,6 +300,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                   avatarColors: _avatarColors,
                   onToggle: _toggle,
                   onResetPin: _resetPin,
+                  onEditApps: _editApps,
                 );
                 final create = _CreateWaiterPanel(
                   name: _name,
@@ -233,6 +342,7 @@ class _UsersTable extends StatelessWidget {
     required this.avatarColors,
     required this.onToggle,
     required this.onResetPin,
+    required this.onEditApps,
   });
 
   final bool loading;
@@ -241,6 +351,7 @@ class _UsersTable extends StatelessWidget {
   final (Color, Color) Function(StaffUser) avatarColors;
   final Future<void> Function(StaffUser, bool) onToggle;
   final ValueChanged<StaffUser> onResetPin;
+  final ValueChanged<StaffUser> onEditApps;
 
   @override
   Widget build(BuildContext context) {
@@ -280,7 +391,7 @@ class _UsersTable extends StatelessWidget {
                                     Expanded(flex: 2, child: _H('Last sign-in')),
                                     Expanded(child: _H('Active')),
                                     SizedBox(
-                                      width: 110,
+                                      width: 168,
                                       child: Align(
                                         alignment: Alignment.centerRight,
                                         child: _H('Actions'),
@@ -397,29 +508,53 @@ class _UsersTable extends StatelessWidget {
                                             ),
                                           ),
                                           SizedBox(
-                                            width: 110,
+                                            width: 168,
                                             child: Align(
                                               alignment: Alignment.centerRight,
-                                              child: OutlinedButton(
-                                                onPressed: () => onResetPin(user),
-                                                style: OutlinedButton.styleFrom(
-                                                  minimumSize: const Size(0, 34),
-                                                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                                                  side: const BorderSide(color: AppColors.borderStrong),
-                                                  foregroundColor: AppColors.text,
-                                                  backgroundColor: AppColors.surface,
-                                                  shape: RoundedRectangleBorder(
-                                                    borderRadius: BorderRadius.circular(8),
+                                              child: Wrap(
+                                                spacing: 6,
+                                                children: [
+                                                  OutlinedButton(
+                                                    onPressed: () => onEditApps(user),
+                                                    style: OutlinedButton.styleFrom(
+                                                      minimumSize: const Size(0, 34),
+                                                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                                                      side: const BorderSide(color: AppColors.borderStrong),
+                                                      foregroundColor: AppColors.text,
+                                                      shape: RoundedRectangleBorder(
+                                                        borderRadius: BorderRadius.circular(8),
+                                                      ),
+                                                    ),
+                                                    child: const Text(
+                                                      'Apps',
+                                                      style: TextStyle(
+                                                        fontFamily: 'Inter',
+                                                        fontSize: 13,
+                                                        fontWeight: FontWeight.w600,
+                                                      ),
+                                                    ),
                                                   ),
-                                                ),
-                                                child: const Text(
-                                                  'Reset PIN',
-                                                  style: TextStyle(
-                                                    fontFamily: 'Inter',
-                                                    fontSize: 13,
-                                                    fontWeight: FontWeight.w600,
+                                                  OutlinedButton(
+                                                    onPressed: () => onResetPin(user),
+                                                    style: OutlinedButton.styleFrom(
+                                                      minimumSize: const Size(0, 34),
+                                                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                                                      side: const BorderSide(color: AppColors.borderStrong),
+                                                      foregroundColor: AppColors.text,
+                                                      shape: RoundedRectangleBorder(
+                                                        borderRadius: BorderRadius.circular(8),
+                                                      ),
+                                                    ),
+                                                    child: const Text(
+                                                      'PIN',
+                                                      style: TextStyle(
+                                                        fontFamily: 'Inter',
+                                                        fontSize: 13,
+                                                        fontWeight: FontWeight.w600,
+                                                      ),
+                                                    ),
                                                   ),
-                                                ),
+                                                ],
                                               ),
                                             ),
                                           ),

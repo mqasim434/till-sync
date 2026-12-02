@@ -107,7 +107,7 @@ class ApiClient {
     }
   }
 
-  Future<({String userId, String name, UserRole role})> login({
+  Future<({String userId, String name, UserRole role, List<String>? allowedModules})> login({
     required String name,
     required String pin,
   }) async {
@@ -116,10 +116,16 @@ class ApiClient {
       data: {'name': name, 'pin': pin},
     );
     final data = res.data ?? {};
+    List<String>? allowed;
+    final raw = data['allowed_modules'];
+    if (raw is List) {
+      allowed = raw.map((e) => e.toString()).where((e) => e.isNotEmpty).toList();
+    }
     return (
       userId: data['user_id'] as String,
       name: data['name'] as String,
       role: UserRole.fromName(data['role'] as String? ?? 'waiter'),
+      allowedModules: allowed,
     );
   }
 

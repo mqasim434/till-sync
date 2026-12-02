@@ -9,6 +9,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import 'package:tillsync_core/tillsync_core.dart';
 import 'package:tillsync_ui/tillsync_ui.dart';
+import 'license_modules_panel.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key, this.query = ''});
@@ -282,6 +283,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final q = widget.query.toLowerCase();
     bool show(String label) => q.isEmpty || label.toLowerCase().contains(q);
 
+    final license = show('license') || show('module') || show('device') || q.isEmpty
+        ? _SettingsCard(title: 'License and modules', child: const LicenseModulesPanel())
+        : null;
     final branding = show('branding') || show('restaurant') || show('contact') || show('address') || q.isEmpty
         ? _brandingCard()
         : null;
@@ -313,6 +317,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ];
                 return ListView(
                   children: [
+                    if (license != null) ...[
+                      license,
+                      const SizedBox(height: 16),
+                    ],
                     if (wide)
                       for (var i = 0; i < pairs.length; i += 2) ...[
                         IntrinsicHeight(

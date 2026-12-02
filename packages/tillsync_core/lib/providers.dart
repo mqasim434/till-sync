@@ -87,6 +87,9 @@ class ModulesNotifier extends Notifier<List<ModuleInfo>> {
   }
 }
 
+/// Seed Settings search when opening from an add-on tile.
+final settingsSearchSeedProvider = StateProvider<String?>((ref) => null);
+
 class SessionNotifier extends Notifier<DeviceSession> {
   @override
   DeviceSession build() => ref.read(appPrefsProvider).read();
@@ -108,8 +111,19 @@ class SessionNotifier extends Notifier<DeviceSession> {
     await _persist(next);
   }
 
-  Future<void> login({required String userId, required String name, required UserRole role}) async {
-    final next = state.copyWith(userId: userId, name: name, role: role);
+  Future<void> login({
+    required String userId,
+    required String name,
+    required UserRole role,
+    List<String>? allowedModules,
+  }) async {
+    final next = state.copyWith(
+      userId: userId,
+      name: name,
+      role: role,
+      allowedModules: allowedModules,
+      clearAllowedModules: allowedModules == null,
+    );
     await _persist(next);
   }
 

@@ -130,6 +130,9 @@ function ensureColumns(): void {
   if (!columnExists('orders', 'table_id')) {
     db.exec(`ALTER TABLE orders ADD COLUMN table_id TEXT`);
   }
+  if (!columnExists('users', 'allowed_modules')) {
+    db.exec(`ALTER TABLE users ADD COLUMN allowed_modules TEXT`);
+  }
   dropStaffProductForeignKeys();
   // Must run AFTER FK rebuild — that rebuild used to drop these columns.
   ensurePaymentColumns();
@@ -335,13 +338,14 @@ export function seedAdminIfEmpty(): string | null {
   if (count.c === 0) {
     const now = new Date().toISOString();
     db.prepare(`
-      INSERT INTO users (id, name, pin_hash, role, active, created_at, updated_at)
-      VALUES (@id, @name, @pin_hash, @role, 1, @created_at, @updated_at)
+      INSERT INTO users (id, name, pin_hash, role, active, allowed_modules, created_at, updated_at)
+      VALUES (@id, @name, @pin_hash, @role, 1, @allowed_modules, @created_at, @updated_at)
     `).run({
       id: randomUUID(),
       name: 'Admin',
       pin_hash: bcrypt.hashSync(pin, 10),
       role: 'admin',
+      allowed_modules: null,
       created_at: now,
       updated_at: now,
     });
@@ -415,41 +419,62 @@ export const users = {
     pin: string;
     role: UserRole;
     active?: number;
+    allowed_modules?: string[] | null;
   }): PublicUser {
     const now = new Date().toISOString();
+    const allowed =
+      input.allowed_modules === undefined
+        ? null
+        : input.allowed_modules === null
+          ? null
+          : JSON.stringify(input.allowed_modules);
     const row: User = {
       id: randomUUID(),
       name: input.name,
       pin_hash: bcrypt.hashSync(input.pin, 10),
       role: input.role,
       active: input.active ?? 1,
+      allowed_modules: allowed,
       created_at: now,
       updated_at: now,
     };
     db.prepare(`
-      INSERT INTO users (id, name, pin_hash, role, active, created_at, updated_at)
-      VALUES (@id, @name, @pin_hash, @role, @active, @created_at, @updated_at)
+      INSERT INTO users (id, name, pin_hash, role, active, allowed_modules, created_at, updated_at)
+      VALUES (@id, @name, @pin_hash, @role, @active, @allowed_modules, @created_at, @updated_at)
     `).run(row);
     return toPublicUser(row);
   },
 
   update(
     id: string,
-    patch: { name?: string; pin?: string; role?: UserRole; active?: number },
+    patch: {
+      name?: string;
+      pin?: string;
+      role?: UserRole;
+      active?: number;
+      allowed_modules?: string[] | null;
+    },
   ): PublicUser | undefined {
     const existing = users.getById(id);
     if (!existing) return undefined;
+    let allowed = existing.allowed_modules ?? null;
+    if (patch.allowed_modules !== undefined) {
+      allowed =
+        patch.allowed_modules === null ? null : JSON.stringify(patch.allowed_modules);
+    }
     const next: User = {
       ...existing,
       name: patch.name ?? existing.name,
       pin_hash: patch.pin ? bcrypt.hashSync(patch.pin, 10) : existing.pin_hash,
       role: patch.role ?? existing.role,
       active: patch.active ?? existing.active,
+      allowed_modules: allowed,
       updated_at: new Date().toISOString(),
     };
     db.prepare(`
       UPDATE users
-      SET name = @name, pin_hash = @pin_hash, role = @role, active = @active, updated_at = @updated_at
+      SET name = @name, pin_hash = @pin_hash, role = @role, active = @active,
+          allowed_modules = @allowed_modules, updated_at = @updated_at
       WHERE id = @id
     `).run(next);
     return toPublicUser(next);

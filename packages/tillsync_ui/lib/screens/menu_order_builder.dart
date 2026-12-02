@@ -223,30 +223,36 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
             0,
             _customer.text.trim().length.clamp(0, ValidationLimits.orderNote),
           );
+    final tablesOn = ref.read(modulesProvider.notifier).isActive('tables');
     String? tableId;
     if (_orderType == OrderType.dineIn) {
-      if (_selectedTableId == null && widget.editingOrder != null) {
-        tableId = widget.editingOrder!.tableId;
-        tableNumber = widget.editingOrder!.tableNumber;
-      }
-      if (_selectedTableId == null &&
-          (tableNumber == null || tableNumber.isEmpty)) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Select a table for dine-in orders')),
-        );
-        return;
-      }
-      if (_selectedTableId != null) {
-        tableId = _selectedTableId;
-        DiningTable? table;
-        for (final t in ref.read(floorPlanProvider).tables) {
-          if (t.id == tableId) {
-            table = t;
-            break;
-          }
+      if (tablesOn) {
+        if (_selectedTableId == null && widget.editingOrder != null) {
+          tableId = widget.editingOrder!.tableId;
+          tableNumber = widget.editingOrder!.tableNumber;
         }
-        tableNumber = table?.name ?? tableNumber;
+        if (_selectedTableId == null &&
+            (tableNumber == null || tableNumber.isEmpty)) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Select a table for dine-in orders')),
+          );
+          return;
+        }
+        if (_selectedTableId != null) {
+          tableId = _selectedTableId;
+          DiningTable? table;
+          for (final t in ref.read(floorPlanProvider).tables) {
+            if (t.id == tableId) {
+              table = t;
+              break;
+            }
+          }
+          tableNumber = table?.name ?? tableNumber;
+        }
+      } else {
+        // Tables module off: free-text table label only (or takeaway-style blank).
+        tableId = null;
       }
     } else if (_orderType == OrderType.delivery &&
         (tableNumber == null || tableNumber.isEmpty)) {
@@ -263,16 +269,22 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
       return;
     }
 
-    final recipes = ref.read(recipesProvider).maybeWhen(data: (v) => v, orElse: () => <Recipe>[]);
-    final ingredients =
-        ref.read(ingredientsProvider).maybeWhen(data: (v) => v, orElse: () => <Ingredient>[]);
-    final shortfalls = cartStockShortfalls(
-      lines: [
-        for (final l in cart) (product: l.product, variant: l.variant, qty: l.qty),
-      ],
-      recipes: recipes,
-      ingredients: ingredients,
-    );
+    final inventoryOn = ref.read(modulesProvider.notifier).isActive('inventory');
+    final recipes = inventoryOn
+        ? ref.read(recipesProvider).maybeWhen(data: (v) => v, orElse: () => <Recipe>[])
+        : <Recipe>[];
+    final ingredients = inventoryOn
+        ? ref.read(ingredientsProvider).maybeWhen(data: (v) => v, orElse: () => <Ingredient>[])
+        : <Ingredient>[];
+    final shortfalls = inventoryOn
+        ? cartStockShortfalls(
+            lines: [
+              for (final l in cart) (product: l.product, variant: l.variant, qty: l.qty),
+            ],
+            recipes: recipes,
+            ingredients: ingredients,
+          )
+        : <String>[];
     String? stockOverrideNote;
     if (shortfalls.isNotEmpty) {
       stockOverrideNote = await _promptStockOverride(shortfalls);
@@ -578,6 +590,9 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
       ),
     );
 
+    ref.watch(modulesProvider);
+    ref.watch(licenseProvider);
+    final tablesOn = ref.read(modulesProvider.notifier).isActive('tables');
     final cartPanel = _CartPanel(
       table: _table,
       customer: _customer,
@@ -596,6 +611,7 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
           cart.isNotEmpty &&
           !_submitting &&
           (_orderType != OrderType.dineIn ||
+              !tablesOn ||
               _selectedTableId != null ||
               (widget.editingOrder?.tableNumber?.isNotEmpty == true)),
       isOnline: widget.orderSource == OrderSource.online,
@@ -608,6 +624,7 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
               }
               return widget.editingOrder?.tableNumber;
             }(),
+      tablesEnabled: tablesOn,
       onClear: () {
         ref.read(cartProvider.notifier).clear();
         _customer.clear();
@@ -659,6 +676,11 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
       final ref = _table.text.trim();
       return ref.isEmpty ? _orderType.label : '${_orderType.label} · $ref';
     }
+    final tablesOn = ref.read(modulesProvider.notifier).isActive('tables');
+    if (!tablesOn) {
+      final ref = _table.text.trim();
+      return ref.isEmpty ? 'Dine in' : 'Dine in · $ref';
+    }
     for (final t in floor.tables) {
       if (t.id == _selectedTableId) {
         String hallBit = '';
@@ -688,10 +710,15 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
     int qtyFor(Product p) =>
         cart.where((l) => l.product.id == p.id).fold(0, (s, l) => s + l.qty);
     final itemCount = cart.fold(0, (s, l) => s + l.qty);
+    ref.watch(modulesProvider);
+    ref.watch(licenseProvider);
+    final tablesOn = ref.read(modulesProvider.notifier).isActive('tables');
     final canSubmit =
         cart.isNotEmpty &&
         !_submitting &&
-        (_orderType != OrderType.dineIn || _selectedTableId != null);
+        (_orderType != OrderType.dineIn ||
+            !tablesOn ||
+            _selectedTableId != null);
 
     if (phone && _showPhoneCart) {
       return PopScope(
@@ -711,6 +738,7 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
           selectedTableId: _selectedTableId,
           submitting: _submitting,
           canSubmit: canSubmit,
+          tablesEnabled: tablesOn,
           onBack: () => setState(() => _showPhoneCart = false),
           onClear: () {
             ref.read(cartProvider.notifier).clear();
@@ -859,6 +887,7 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
       selectedTableId: _selectedTableId,
       submitting: _submitting,
       canSubmit: canSubmit,
+      tablesEnabled: tablesOn,
       onQty: (key, qty) => ref.read(cartProvider.notifier).setQty(key, qty),
       onOrderTypeChanged: (type) => setState(() {
         _orderType = type;
@@ -1542,6 +1571,7 @@ class _CartPanel extends StatelessWidget {
     required this.isOnline,
     this.isEditing = false,
     this.lockedTableLabel,
+    this.tablesEnabled = true,
     required this.onClear,
     required this.onQty,
     required this.onOrderTypeChanged,
@@ -1567,6 +1597,7 @@ class _CartPanel extends StatelessWidget {
   final bool isOnline;
   final bool isEditing;
   final String? lockedTableLabel;
+  final bool tablesEnabled;
   final VoidCallback onClear;
   final void Function(String key, int qty) onQty;
   final ValueChanged<OrderType> onOrderTypeChanged;
@@ -1656,7 +1687,7 @@ class _CartPanel extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 14),
-                if (orderType == OrderType.dineIn)
+                if (orderType == OrderType.dineIn && tablesEnabled)
                   isEditing
                       ? Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1723,6 +1754,8 @@ class _CartPanel extends StatelessWidget {
                           decoration: _cartFieldDecoration(
                             labelText: isOnline
                                 ? 'Phone'
+                                : orderType == OrderType.dineIn
+                                ? 'Table / ref'
                                 : orderType == OrderType.delivery
                                 ? 'Address / phone'
                                 : 'Ref',
@@ -2471,6 +2504,7 @@ class _WaiterSideCart extends StatelessWidget {
     required this.selectedTableId,
     required this.submitting,
     required this.canSubmit,
+    this.tablesEnabled = true,
     required this.onQty,
     required this.onOrderTypeChanged,
     required this.onHallChanged,
@@ -2488,6 +2522,7 @@ class _WaiterSideCart extends StatelessWidget {
   final String? selectedTableId;
   final bool submitting;
   final bool canSubmit;
+  final bool tablesEnabled;
   final void Function(String key, int qty) onQty;
   final ValueChanged<OrderType> onOrderTypeChanged;
   final ValueChanged<String?> onHallChanged;
@@ -2521,7 +2556,7 @@ class _WaiterSideCart extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 12),
-          if (orderType == OrderType.dineIn)
+          if (orderType == OrderType.dineIn && tablesEnabled)
             _HallTableChips(
               floor: floor,
               selectedHallId: selectedHallId,
@@ -2542,7 +2577,9 @@ class _WaiterSideCart extends StatelessWidget {
                 fontWeight: FontWeight.w500,
               ),
               decoration: _cartFieldDecoration(
-                labelText: orderType == OrderType.delivery
+                labelText: orderType == OrderType.dineIn
+                    ? 'Table / ref'
+                    : orderType == OrderType.delivery
                     ? 'Address / phone'
                     : 'Ref',
                 hintText: 'Optional',
@@ -2640,6 +2677,7 @@ class _WaiterPhoneCart extends StatelessWidget {
     required this.selectedTableId,
     required this.submitting,
     required this.canSubmit,
+    this.tablesEnabled = true,
     required this.onBack,
     required this.onClear,
     required this.onQty,
@@ -2660,6 +2698,7 @@ class _WaiterPhoneCart extends StatelessWidget {
   final String? selectedTableId;
   final bool submitting;
   final bool canSubmit;
+  final bool tablesEnabled;
   final VoidCallback onBack;
   final VoidCallback onClear;
   final void Function(String key, int qty) onQty;
@@ -2739,7 +2778,7 @@ class _WaiterPhoneCart extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 14),
-                if (orderType == OrderType.dineIn)
+                if (orderType == OrderType.dineIn && tablesEnabled)
                   _HallTableChips(
                     floor: floor,
                     selectedHallId: selectedHallId,
@@ -2768,7 +2807,9 @@ class _WaiterPhoneCart extends StatelessWidget {
                             fontWeight: FontWeight.w500,
                           ),
                           decoration: _cartFieldDecoration(
-                            labelText: orderType == OrderType.delivery
+                            labelText: orderType == OrderType.dineIn
+                                ? 'Table / ref'
+                                : orderType == OrderType.delivery
                                 ? 'Address / phone'
                                 : 'Ref',
                           ),

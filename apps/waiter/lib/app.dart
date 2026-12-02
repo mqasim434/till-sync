@@ -4,6 +4,7 @@ import 'package:tillsync_core/tillsync_core.dart';
 import 'package:tillsync_ui/tillsync_ui.dart';
 
 import 'presentation/auth/admin_on_tablet_screen.dart';
+import 'presentation/waiter/waiter_license_gate.dart';
 import 'presentation/waiter/waiter_shell.dart';
 
 class TillSyncWaiterApp extends ConsumerWidget {
@@ -13,10 +14,16 @@ class TillSyncWaiterApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(syncControllerProvider);
     final session = ref.watch(sessionProvider);
+    final license = ref.watch(licenseProvider);
+    final modules = ref.watch(modulesProvider);
+    final waiterOk = modules.any((m) => m.id == 'waiter' && m.isActive) ||
+        license.modules.contains('waiter');
 
     Widget home;
     if (!session.isPaired) {
       home = const HostSetupScreen();
+    } else if (!waiterOk) {
+      home = const WaiterLicenseGate();
     } else if (!session.isLoggedIn) {
       home = const LoginScreen();
     } else if (session.role == UserRole.admin) {

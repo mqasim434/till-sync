@@ -22,6 +22,7 @@ describe('authenticateUser', () => {
       user_id: created.id,
       name: 'Ali',
       role: 'waiter',
+      allowed_modules: null,
     });
   });
 

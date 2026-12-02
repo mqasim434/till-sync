@@ -20,12 +20,27 @@ class _AdminShellState extends ConsumerState<AdminShell> {
 
   void _open(String id) {
     final module = moduleById(id);
-    if (module == null || module.addOn) return;
+    if (module == null) return;
+    if (module.addOn) {
+      ref.read(settingsSearchSeedProvider.notifier).state = 'license';
+      _open('settings');
+      return;
+    }
+    final license = ref.read(licenseProvider);
+    if (id == 'booth' && license.state == LicenseLifecycle.trialExpired) {
+      ref.read(settingsSearchSeedProvider.notifier).state = 'license';
+      _open('settings');
+      return;
+    }
+    final seed = ref.read(settingsSearchSeedProvider);
     setState(() {
       _openModuleId = id;
       _maximised = false;
-      _search = '';
+      _search = id == 'settings' && seed != null && seed.isNotEmpty ? seed : '';
     });
+    if (id == 'settings') {
+      ref.read(settingsSearchSeedProvider.notifier).state = null;
+    }
     ref.read(adminSectionProvider.notifier).state = module.section;
   }
 

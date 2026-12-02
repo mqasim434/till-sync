@@ -8,6 +8,8 @@ export interface User {
   pin_hash: string;
   role: UserRole;
   active: number;
+  /** JSON array of module ids, or null = role default (all licensed modules). */
+  allowed_modules: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -343,4 +345,7 @@ export type WsOutgoing =
   | { type: 'ingredients.updated'; ingredients: Ingredient[] }
   | { type: 'ingredient.stock.updated'; ingredient_id: string; new_qty: number }
   | { type: 'recipes.updated'; product_id: string; recipes: RecipeView[] }
-  | { type: 'users.updated'; users: User[] };
+  | {
+      type: 'users.updated';
+      users: Array<Omit<User, 'allowed_modules'> & { allowed_modules: string[] | null }>;
+    };

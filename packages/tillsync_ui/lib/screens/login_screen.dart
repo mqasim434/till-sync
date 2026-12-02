@@ -95,6 +95,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     required String userId,
     required String name,
     required UserRole role,
+    List<String>? allowedModules,
   }) async {
     if (!roleAllowedOnDevice(
       isWaiterDevice: isWaiterDevice,
@@ -106,6 +107,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           userId: userId,
           name: name,
           role: role,
+          allowedModules: allowedModules,
         );
   }
 
@@ -134,6 +136,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           userId: result.userId,
           name: result.name,
           role: result.role,
+          allowedModules: result.allowedModules,
         );
         final products = await api.fetchProducts();
         await db.replaceCatalog(products);

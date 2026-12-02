@@ -26,6 +26,7 @@ class AdminModule {
     required this.color,
     required this.section,
     required this.builder,
+    required this.moduleId,
     this.iconColor,
     this.dock = false,
     this.addOn = false,
@@ -42,10 +43,12 @@ class AdminModule {
   final bool dock;
   final bool addOn;
   final String? searchHint;
+
+  /// License catalog id (`core`, `tables`, …). Settings always treated as core.
+  final String moduleId;
 }
 
 /// Single registry for launcher tiles, dock, and AppWindow content.
-/// Later: filter by license / per-user allowed apps.
 List<AdminModule> adminModules() => [
       AdminModule(
         id: 'booth',
@@ -54,6 +57,7 @@ List<AdminModule> adminModules() => [
         color: TsModules.orderBooth,
         iconColor: TsColors.onAccent,
         section: AdminSection.booth,
+        moduleId: 'core',
         dock: true,
         builder: ({required String query}) => const OrderBoothScreen(),
       ),
@@ -63,6 +67,7 @@ List<AdminModule> adminModules() => [
         icon: LucideIcons.bookOpen,
         color: TsModules.menu,
         section: AdminSection.menu,
+        moduleId: 'core',
         builder: ({required String query}) => const MenuOrderBuilder(title: 'Menu POS'),
       ),
       AdminModule(
@@ -71,6 +76,7 @@ List<AdminModule> adminModules() => [
         icon: LucideIcons.package,
         color: TsModules.products,
         section: AdminSection.products,
+        moduleId: 'core',
         searchHint: 'Search products…',
         builder: ({required String query}) => ProductsScreen(query: query),
       ),
@@ -80,6 +86,7 @@ List<AdminModule> adminModules() => [
         icon: LucideIcons.clipboardList,
         color: TsModules.orders,
         section: AdminSection.orders,
+        moduleId: 'core',
         dock: true,
         searchHint: 'Search order no, table or customer…',
         builder: ({required String query}) => OrdersScreen(query: query),
@@ -90,6 +97,7 @@ List<AdminModule> adminModules() => [
         icon: LucideIcons.barChart3,
         color: TsModules.sales,
         section: AdminSection.sales,
+        moduleId: 'reports',
         dock: true,
         builder: ({required String query}) => const SalesScreen(),
       ),
@@ -99,6 +107,7 @@ List<AdminModule> adminModules() => [
         icon: LucideIcons.fileText,
         color: TsModules.dailyReport,
         section: AdminSection.dailyReport,
+        moduleId: 'core',
         builder: ({required String query}) => const DailyReportScreen(),
       ),
       AdminModule(
@@ -107,6 +116,7 @@ List<AdminModule> adminModules() => [
         icon: LucideIcons.lineChart,
         color: TsModules.analytics,
         section: AdminSection.analytics,
+        moduleId: 'reports',
         builder: ({required String query}) => const AnalyticsScreen(),
       ),
       AdminModule(
@@ -115,6 +125,7 @@ List<AdminModule> adminModules() => [
         icon: LucideIcons.layoutGrid,
         color: TsModules.tables,
         section: AdminSection.tables,
+        moduleId: 'tables',
         searchHint: 'Search tables or halls…',
         builder: ({required String query}) => HallsTablesScreen(query: query),
       ),
@@ -124,6 +135,7 @@ List<AdminModule> adminModules() => [
         icon: LucideIcons.flame,
         color: TsModules.kitchen,
         section: AdminSection.stock,
+        moduleId: 'inventory',
         searchHint: 'Search ingredients…',
         builder: ({required String query}) => StockScreen(query: query),
       ),
@@ -133,6 +145,7 @@ List<AdminModule> adminModules() => [
         icon: LucideIcons.users,
         color: TsModules.staff,
         section: AdminSection.staff,
+        moduleId: 'staff',
         searchHint: 'Search employees…',
         builder: ({required String query}) => StaffManagementScreen(query: query),
       ),
@@ -142,6 +155,7 @@ List<AdminModule> adminModules() => [
         icon: LucideIcons.shieldCheck,
         color: TsModules.users,
         section: AdminSection.users,
+        moduleId: 'core',
         searchHint: 'Search users…',
         builder: ({required String query}) => UsersScreen(query: query),
       ),
@@ -151,6 +165,7 @@ List<AdminModule> adminModules() => [
         icon: LucideIcons.receipt,
         color: TsModules.dailyReport,
         section: AdminSection.expenses,
+        moduleId: 'expenses',
         builder: ({required String query}) => const ExpensesScreen(),
       ),
       AdminModule(
@@ -159,6 +174,7 @@ List<AdminModule> adminModules() => [
         icon: LucideIcons.slidersHorizontal,
         color: TsModules.settings,
         section: AdminSection.settings,
+        moduleId: 'core',
         dock: true,
         searchHint: 'Search settings…',
         builder: ({required String query}) => SettingsScreen(query: query),
@@ -169,6 +185,7 @@ List<AdminModule> adminModules() => [
         icon: LucideIcons.bike,
         color: TsModules.rider,
         section: AdminSection.settings,
+        moduleId: 'rider',
         addOn: true,
         builder: ({required String query}) => const SizedBox.shrink(),
       ),
@@ -186,4 +203,62 @@ AdminModule? moduleBySection(AdminSection section) {
     if (!m.addOn && m.section == section) return m;
   }
   return null;
+}
+
+/// Launcher / dock visibility from license + per-user allowed apps.
+List<AdminModule> visibleLauncherModules({
+  required bool Function(String moduleId) isLicensed,
+  required List<String>? userAllowedModules,
+  required bool isAdmin,
+}) {
+  final out = <AdminModule>[];
+  for (final m in adminModules()) {
+    if (m.id == 'settings') {
+      if (isAdmin) out.add(m);
+      continue;
+    }
+    if (m.moduleId == 'rider' || m.addOn) {
+      // Reserved / explicit add-ons: dashed tile only when not active.
+      if (!isLicensed(m.moduleId)) {
+        out.add(m.copyAsAddOn());
+      }
+      continue;
+    }
+
+    final licensed = isLicensed(m.moduleId);
+    final userOk = userAllowedModules == null ||
+        userAllowedModules.contains(m.moduleId) ||
+        userAllowedModules.contains(m.id);
+
+    if (licensed && userOk) {
+      out.add(m);
+    } else if (!licensed && !isReservedModuleId(m.moduleId)) {
+      // Sellable but not in license → dashed add-on.
+      out.add(m.copyAsAddOn());
+    }
+    // Reserved (except rider handled above) stay off the launcher.
+  }
+  return out;
+}
+
+bool isReservedModuleId(String id) {
+  return id == 'rider' ||
+      id == 'online_ordering' ||
+      id.startsWith('tax_');
+}
+
+extension on AdminModule {
+  AdminModule copyAsAddOn() => AdminModule(
+        id: id,
+        label: label,
+        icon: icon,
+        color: color,
+        iconColor: iconColor,
+        section: section,
+        builder: builder,
+        moduleId: moduleId,
+        dock: false,
+        addOn: true,
+        searchHint: searchHint,
+      );
 }

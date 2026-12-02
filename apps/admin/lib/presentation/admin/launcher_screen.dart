@@ -92,11 +92,39 @@ class _LauncherScreenState extends ConsumerState<LauncherScreen> {
         .where((o) => !o.isCancelled && !o.isPaid)
         .length;
 
-    final modules = adminModules()
-        .where((m) => !m.addOn || m.id == 'rider')
-        .toList();
+    final license = ref.watch(licenseProvider);
+    final modulesState = ref.watch(modulesProvider);
+    bool licensed(String id) {
+      if (id == 'core') return true;
+      if (modulesState.isNotEmpty) {
+        return ref.read(modulesProvider.notifier).isActive(id);
+      }
+      return license.modules.contains(id);
+    }
+
+    final modules = visibleLauncherModules(
+      isLicensed: licensed,
+      userAllowedModules: session.allowedModules,
+      isAdmin: session.role == UserRole.admin,
+    );
     final activeCount = modules.where((m) => !m.addOn).length;
     final dockModules = modules.where((m) => m.dock && !m.addOn).toList();
+    final trialExpired = license.state == LicenseLifecycle.trialExpired;
+    final banner = switch (license.state) {
+      LicenseLifecycle.unlicensed => (
+          'Not activated',
+          'Import a license in Settings to unlock purchased modules.',
+        ),
+      LicenseLifecycle.supportExpired => (
+          'Support expired',
+          'The host keeps working — renew support when you can.',
+        ),
+      LicenseLifecycle.trialExpired => (
+          'Trial expired',
+          'Order booth is locked until you activate a paid license.',
+        ),
+      LicenseLifecycle.active => null,
+    };
 
     final hour = today.hour;
     final greeting = hour < 12
@@ -121,9 +149,36 @@ class _LauncherScreenState extends ConsumerState<LauncherScreen> {
           children: [
             TillMenuBar(
               restaurantName: restaurant,
-              leftExtra: Text(
-                'Shift open',
-                style: TsText.label.copyWith(color: TsColors.glassText2),
+              leftExtra: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Shift open',
+                    style: TsText.label.copyWith(color: TsColors.glassText2),
+                  ),
+                  if (banner != null) ...[
+                    const SizedBox(width: 12),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: trialExpired
+                            ? TsColors.danger.withValues(alpha: 0.25)
+                            : const Color(0x33F2A541),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: trialExpired ? TsColors.danger : const Color(0x88F2A541),
+                        ),
+                      ),
+                      child: Text(
+                        banner.$1,
+                        style: TsText.label.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
               trailing: [
                 Row(
@@ -205,7 +260,8 @@ class _LauncherScreenState extends ConsumerState<LauncherScreen> {
                           Text('$greeting, $name', style: TsText.display),
                           const SizedBox(height: 6),
                           Text(
-                            '$activeCount modules active on this license · open an app to get started',
+                            banner?.$2 ??
+                                '$activeCount modules active on this license · open an app to get started',
                             style: TsText.body.copyWith(
                               fontSize: 15,
                               color: TsColors.glassText2,
@@ -225,18 +281,28 @@ class _LauncherScreenState extends ConsumerState<LauncherScreen> {
                                   ),
                               itemBuilder: (context, i) {
                                 final m = modules[i];
+                                final boothLocked = trialExpired && m.id == 'booth';
                                 return Center(
                                   child: AppTile(
                                     label: m.addOn
                                         ? '${m.label} · add on'
-                                        : m.label,
+                                        : boothLocked
+                                            ? '${m.label} · locked'
+                                            : m.label,
                                     icon: m.icon,
                                     color: m.color,
                                     iconColor: m.iconColor,
-                                    addOn: m.addOn,
-                                    onTap: m.addOn
-                                        ? null
-                                        : () => widget.onOpenModule(m.id),
+                                    addOn: m.addOn || boothLocked,
+                                    onTap: boothLocked
+                                        ? () => widget.onOpenModule('settings')
+                                        : m.addOn
+                                            ? () {
+                                                ref
+                                                    .read(settingsSearchSeedProvider.notifier)
+                                                    .state = 'license';
+                                                widget.onOpenModule('settings');
+                                              }
+                                            : () => widget.onOpenModule(m.id),
                                   ),
                                 );
                               },
@@ -270,8 +336,18 @@ class _LauncherScreenState extends ConsumerState<LauncherScreen> {
                         icon: m.icon,
                         color: m.color,
                         iconColor: m.iconColor,
-                        tooltip: m.label,
-                        onTap: () => widget.onOpenModule(m.id),
+                        tooltip: trialExpired && m.id == 'booth'
+                            ? '${m.label} (locked)'
+                            : m.label,
+                        onTap: () {
+                          if (trialExpired && m.id == 'booth') {
+                            ref.read(settingsSearchSeedProvider.notifier).state =
+                                'license';
+                            widget.onOpenModule('settings');
+                            return;
+                          }
+                          widget.onOpenModule(m.id);
+                        },
                       ),
                   ],
                   onLock: widget.onLock,

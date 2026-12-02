@@ -346,6 +346,7 @@ class StaffUser {
     required this.active,
     required this.createdAt,
     required this.updatedAt,
+    this.allowedModules,
   });
 
   final String id;
@@ -356,7 +357,15 @@ class StaffUser {
   final String createdAt;
   final String updatedAt;
 
+  /// Null = role default (all licensed modules). Empty = none except Settings for admin.
+  final List<String>? allowedModules;
+
   factory StaffUser.fromJson(Map<String, dynamic> json) {
+    List<String>? allowed;
+    final raw = json['allowed_modules'];
+    if (raw is List) {
+      allowed = raw.map((e) => e.toString()).where((e) => e.isNotEmpty).toList();
+    }
     return StaffUser(
       id: json['id'] as String,
       name: json['name'] as String,
@@ -365,6 +374,7 @@ class StaffUser {
       active: (json['active'] as num?)?.toInt() != 0,
       createdAt: json['created_at'] as String? ?? '',
       updatedAt: json['updated_at'] as String? ?? '',
+      allowedModules: allowed,
     );
   }
 }
@@ -660,6 +670,7 @@ class DeviceSession {
     this.role,
     this.hostBaseUrl,
     this.hostId,
+    this.allowedModules,
   });
 
   final String? userId;
@@ -668,6 +679,9 @@ class DeviceSession {
   final String? hostBaseUrl;
   /// Stable venue identity from the host (`/api/health.host_id`). Survives IP changes.
   final String? hostId;
+
+  /// Null = all licensed modules (role default).
+  final List<String>? allowedModules;
 
   bool get isPaired =>
       (hostBaseUrl != null && hostBaseUrl!.isNotEmpty) ||
@@ -680,8 +694,10 @@ class DeviceSession {
     UserRole? role,
     String? hostBaseUrl,
     String? hostId,
+    List<String>? allowedModules,
     bool clearUser = false,
     bool clearHost = false,
+    bool clearAllowedModules = false,
   }) {
     return DeviceSession(
       userId: clearUser ? null : (userId ?? this.userId),
@@ -689,6 +705,9 @@ class DeviceSession {
       role: clearUser ? null : (role ?? this.role),
       hostBaseUrl: clearHost ? null : (hostBaseUrl ?? this.hostBaseUrl),
       hostId: clearHost ? null : (hostId ?? this.hostId),
+      allowedModules: clearUser || clearAllowedModules
+          ? null
+          : (allowedModules ?? this.allowedModules),
     );
   }
 }
