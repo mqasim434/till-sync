@@ -31,6 +31,7 @@ export function resetTransactionalData(): void {
     DELETE FROM salary_slips;
     DELETE FROM attendance_days;
     DELETE FROM employees;
+    DELETE FROM devices;
     PRAGMA foreign_keys = ON;
   `);
   // Re-seed default expense categories after wipe.

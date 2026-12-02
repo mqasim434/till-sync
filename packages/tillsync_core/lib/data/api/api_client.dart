@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 
+import '../../domain/license/license_models.dart';
 import '../../domain/models/models.dart';
 
 class ApiException implements Exception {
@@ -82,6 +83,15 @@ class ApiClient {
     _dio.options.headers.remove('x-user-id');
     _dio.options.headers.remove('x-user-role');
   }
+
+  /// Sent on every REST call once the install has a persistent device id.
+  void setDeviceHeaders({required String deviceId, required String app}) {
+    _dio.options.headers['x-device-id'] = deviceId;
+    _dio.options.headers['x-app'] = app;
+  }
+
+  String? get deviceIdHeader => _dio.options.headers['x-device-id'] as String?;
+  String? get appHeader => _dio.options.headers['x-app'] as String?;
 
   Future<bool> healthAt(String baseUrl) async {
     setBaseUrl(baseUrl);
@@ -476,6 +486,64 @@ class ApiClient {
   Future<HostSettings> fetchSettings() async {
     final res = await _dio.get<Map<String, dynamic>>('/api/settings');
     return HostSettings.fromJson(res.data ?? {});
+  }
+
+  Future<LicenseInfo> fetchLicense() async {
+    try {
+      final res = await _dio.get<Map<String, dynamic>>('/api/license');
+      return LicenseInfo.fromJson(res.data ?? {});
+    } on DioException catch (e) {
+      throw apiExceptionFromDio(e);
+    }
+  }
+
+  Future<List<ModuleInfo>> fetchModules() async {
+    try {
+      final res = await _dio.get<Map<String, dynamic>>('/api/modules');
+      final list = res.data?['modules'] as List<dynamic>? ?? [];
+      return list.map((e) => ModuleInfo.fromJson(e as Map<String, dynamic>)).toList();
+    } on DioException catch (e) {
+      throw apiExceptionFromDio(e);
+    }
+  }
+
+  Future<({LicenseInfo license, bool restartRequired})> uploadLicense(
+    Map<String, dynamic> licenseJson,
+  ) async {
+    try {
+      final res = await _dio.post<Map<String, dynamic>>(
+        '/api/license',
+        data: licenseJson,
+      );
+      final data = res.data ?? {};
+      final summary = data['license'];
+      return (
+        license: summary is Map<String, dynamic>
+            ? LicenseInfo.fromJson(summary)
+            : LicenseInfo.fromJson(data),
+        restartRequired: data['restart_required'] == true,
+      );
+    } on DioException catch (e) {
+      throw apiExceptionFromDio(e);
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> fetchDevices() async {
+    try {
+      final res = await _dio.get<Map<String, dynamic>>('/api/devices');
+      final list = res.data?['devices'] as List<dynamic>? ?? [];
+      return list.cast<Map<String, dynamic>>();
+    } on DioException catch (e) {
+      throw apiExceptionFromDio(e);
+    }
+  }
+
+  Future<void> revokeDevice(String deviceId) async {
+    try {
+      await _dio.post<Map<String, dynamic>>('/api/devices/$deviceId/revoke');
+    } on DioException catch (e) {
+      throw apiExceptionFromDio(e);
+    }
   }
 
   Future<HostSettings> saveSettings(Map<String, dynamic> body) async {

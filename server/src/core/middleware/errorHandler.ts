@@ -5,6 +5,7 @@ export class HttpError extends Error {
   constructor(
     public statusCode: number,
     message: string,
+    public code?: string,
   ) {
     super(message);
     this.name = 'HttpError';
@@ -21,7 +22,9 @@ export function registerErrorHandler(app: FastifyInstance): void {
 
     if (err instanceof HttpError) {
       request.log.warn({ err }, err.message);
-      return reply.status(err.statusCode).send({ error: err.message });
+      const body: { error: string; code?: string } = { error: err.message };
+      if (err.code) body.code = err.code;
+      return reply.status(err.statusCode).send(body);
     }
 
     const statusCode = (err as { statusCode?: number }).statusCode ?? 500;

@@ -1,23 +1,16 @@
 import { getManifest, MODULE_CATALOG } from '../modules/registry';
 
-const NON_RESERVED_IDS = MODULE_CATALOG.filter((m) => !m.reserved).map((m) => m.id);
-
 /**
- * Resolve enabled modules from TILLSYNC_MODULES (comma-separated ids).
- * Default = all non-reserved. Always includes `core`. Validates dependsOn.
+ * Expand a list of module ids with dependencies. Always includes `core`.
+ * Skips unknown and reserved ids.
  */
-export function resolveEnabledModules(raw?: string | null): string[] {
-  const source =
-    raw !== undefined && raw !== null
-      ? raw
-      : process.env.TILLSYNC_MODULES !== undefined
-        ? process.env.TILLSYNC_MODULES
-        : NON_RESERVED_IDS.join(',');
-
-  const requested = source
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
+export function resolveEnabledModules(raw?: string | null | string[]): string[] {
+  const requested = Array.isArray(raw)
+    ? raw
+    : (raw ?? '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
 
   const ids = new Set<string>(['core']);
   for (const id of requested) {
@@ -27,7 +20,6 @@ export function resolveEnabledModules(raw?: string | null): string[] {
     ids.add(id);
   }
 
-  // Pull in dependencies.
   let changed = true;
   while (changed) {
     changed = false;
@@ -57,7 +49,15 @@ export function resolveEnabledModules(raw?: string | null): string[] {
   return [...ids];
 }
 
-let enabled = new Set<string>(resolveEnabledModules());
+function initialEnabled(): Set<string> {
+  if (process.env.NODE_ENV === 'development' && process.env.TILLSYNC_MODULES !== undefined) {
+    return new Set(resolveEnabledModules(process.env.TILLSYNC_MODULES));
+  }
+  // Production / unlicensed default until licenseService.loadLicenseFromDisk() runs.
+  return new Set(['core']);
+}
+
+let enabled = initialEnabled();
 
 export function setEnabledModules(ids: string[]): void {
   enabled = new Set(ids.includes('core') ? ids : ['core', ...ids]);

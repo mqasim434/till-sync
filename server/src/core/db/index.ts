@@ -48,6 +48,8 @@ import { migrateExpensesDb } from '../../modules/expenses/db';
 import { migrateInventoryDb } from '../../modules/inventory/db';
 import { migrateStaffDb } from '../../modules/staff/db';
 import { migrateTablesDb } from '../../modules/tables/db';
+import { migrateDevicesDb } from './devices';
+export { devices } from './devices';
 
 
 const SCHEMA_VERSION = 2;
@@ -377,6 +379,7 @@ try {
   migrate();
   ensureColumns();
   runModuleMigrations();
+  migrateDevicesDb();
   seedSettings();
 } catch (err) {
   console.error('[db] startup migration failed — host cannot start safely:', err);

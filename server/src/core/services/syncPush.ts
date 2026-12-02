@@ -1,4 +1,5 @@
 import type { OrderWithItems, SubmitOrderPayload, SyncStatus } from '../../types';
+import { isTrialExpired } from '../license/licenseService';
 import { submitOrder } from './orderService';
 
 export type SyncPushAck = {
@@ -22,6 +23,14 @@ export function processSyncPush(input: {
 
   try {
     if (input.entity_type === 'order') {
+      if (isTrialExpired()) {
+        return {
+          type: 'sync.ack',
+          id,
+          status: 'error',
+          error: 'TRIAL_EXPIRED',
+        };
+      }
       const result = submitOrder(payload as unknown as SubmitOrderPayload);
       return {
         type: 'sync.ack',

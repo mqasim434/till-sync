@@ -1,4 +1,5 @@
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../domain/models/models.dart';
 
@@ -12,11 +13,23 @@ class AppPrefs {
   static const _role = 'role';
   static const _host = 'host_base_url';
   static const _hostId = 'host_id';
+  static const _deviceId = 'device_id';
 
   static Future<AppPrefs> init() async {
     final prefs = await SharedPreferences.getInstance();
     return AppPrefs(prefs);
   }
+
+  /// Stable per-install id for license device limits.
+  String ensureDeviceId() {
+    final existing = _prefs.getString(_deviceId)?.trim();
+    if (existing != null && existing.isNotEmpty) return existing;
+    final id = const Uuid().v4();
+    _prefs.setString(_deviceId, id);
+    return id;
+  }
+
+  String? readDeviceId() => _prefs.getString(_deviceId);
 
   DeviceSession read() {
     final roleRaw = _prefs.getString(_role);

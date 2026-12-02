@@ -15,6 +15,7 @@ typedef FloorListener = void Function(FloorPlan floor);
 typedef OrderCreatedListener = void Function(Order order);
 typedef RediscoverCallback = Future<HostEndpoint?> Function();
 typedef HostResolvedCallback = Future<void> Function(HostEndpoint endpoint);
+typedef OnlineCallback = Future<void> Function();
 
 class SyncEngine {
   SyncEngine({
@@ -25,6 +26,7 @@ class SyncEngine {
     this.onOrderCreated,
     this.onRediscover,
     this.onHostResolved,
+    this.onOnline,
   });
 
   final LocalDb db;
@@ -34,6 +36,7 @@ class SyncEngine {
   final OrderCreatedListener? onOrderCreated;
   final RediscoverCallback? onRediscover;
   final HostResolvedCallback? onHostResolved;
+  final OnlineCallback? onOnline;
 
   WebSocketChannel? _channel;
   StreamSubscription<dynamic>? _wsSub;
@@ -95,7 +98,17 @@ class SyncEngine {
     api.setBaseUrl(baseUrl);
     final uri = Uri.parse(baseUrl);
     final port = uri.hasPort ? uri.port : 3000;
-    _wsUrl = 'ws://${uri.host}:$port/ws?user_id=$_userId';
+    final deviceId = api.deviceIdHeader;
+    final app = api.appHeader;
+    final params = <String, String>{
+      if (_userId != null) 'user_id': _userId!,
+      if (deviceId != null && deviceId.isNotEmpty) 'device_id': deviceId,
+      if (app != null && app.isNotEmpty) 'app': app,
+    };
+    final query = params.entries
+        .map((e) => '${Uri.encodeQueryComponent(e.key)}=${Uri.encodeQueryComponent(e.value)}')
+        .join('&');
+    _wsUrl = 'ws://${uri.host}:$port/ws${query.isEmpty ? '' : '?$query'}';
   }
 
   Future<void> _pollHealth() async {
@@ -183,6 +196,11 @@ class SyncEngine {
       _heartbeat = Timer.periodic(const Duration(seconds: 10), (_) {
         _send({'type': 'heartbeat.ping', 'user_id': _userId});
       });
+      final deviceId = api.deviceIdHeader;
+      final app = api.appHeader;
+      if (deviceId != null && app != null) {
+        _send({'type': 'device.hello', 'device_id': deviceId, 'app': app, 'user_id': _userId});
+      }
       _send({'type': 'heartbeat.ping', 'user_id': _userId});
       await _wsSub?.cancel();
       _wsSub = channel.stream.listen(
@@ -192,6 +210,7 @@ class SyncEngine {
       );
       unawaited(_catchUp());
       unawaited(_flushOutbox());
+      unawaited(onOnline?.call());
     } catch (_) {
       _onDisconnected();
     } finally {

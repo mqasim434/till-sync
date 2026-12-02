@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'app_kind.dart';
 import 'data/api/api_client.dart';
 import 'data/api/discovery_service.dart';
 import 'data/audio/order_alert_player.dart';
 import 'data/local_db/local_db.dart';
 import 'data/prefs/app_prefs.dart';
 import 'data/sync/sync_engine.dart';
+import 'domain/license/license_models.dart';
 import 'domain/models/models.dart';
 import 'host_process.dart';
 
@@ -23,10 +25,67 @@ final hostProcessProvider = Provider<HostProcess>((ref) {
   throw UnimplementedError('HostProcess must be overridden in main()');
 });
 
-final apiClientProvider = Provider<ApiClient>((ref) => ApiClient());
+final apiClientProvider = Provider<ApiClient>((ref) {
+  final api = ApiClient();
+  final prefs = ref.read(appPrefsProvider);
+  final deviceId = prefs.ensureDeviceId();
+  final app = switch (tillsyncAppId) {
+    TillSyncAppId.admin => 'counter',
+    TillSyncAppId.waiter => 'waiter',
+  };
+  api.setDeviceHeaders(deviceId: deviceId, app: app);
+  return api;
+});
 final discoveryProvider = Provider<DiscoveryService>((ref) => DiscoveryService());
 
 final sessionProvider = NotifierProvider<SessionNotifier, DeviceSession>(SessionNotifier.new);
+
+final licenseProvider = NotifierProvider<LicenseNotifier, LicenseInfo>(LicenseNotifier.new);
+
+class LicenseNotifier extends Notifier<LicenseInfo> {
+  @override
+  LicenseInfo build() => LicenseInfo.unlicensed();
+
+  Future<void> refresh() async {
+    final session = ref.read(sessionProvider);
+    if (!session.isPaired || session.hostBaseUrl == null) return;
+    try {
+      final api = ref.read(apiClientProvider);
+      api.setBaseUrl(session.hostBaseUrl!);
+      state = await api.fetchLicense();
+    } catch (_) {
+      // Keep last known state offline.
+    }
+  }
+
+  void replace(LicenseInfo info) => state = info;
+}
+
+final modulesProvider = NotifierProvider<ModulesNotifier, List<ModuleInfo>>(ModulesNotifier.new);
+
+class ModulesNotifier extends Notifier<List<ModuleInfo>> {
+  @override
+  List<ModuleInfo> build() => const [];
+
+  Future<void> refresh() async {
+    final session = ref.read(sessionProvider);
+    if (!session.isPaired || session.hostBaseUrl == null) return;
+    try {
+      final api = ref.read(apiClientProvider);
+      api.setBaseUrl(session.hostBaseUrl!);
+      state = await api.fetchModules();
+    } catch (_) {}
+  }
+
+  bool isActive(String moduleId) {
+    final match = state.where((m) => m.id == moduleId);
+    if (match.isEmpty) {
+      // Before catalog loads, fall back to license module list.
+      return ref.read(licenseProvider).modules.contains(moduleId);
+    }
+    return match.first.isActive;
+  }
+}
 
 class SessionNotifier extends Notifier<DeviceSession> {
   @override
@@ -195,6 +254,10 @@ class SyncController {
       onHostResolved: (endpoint) async {
         await _ref.read(sessionProvider.notifier).setHostEndpoint(endpoint);
       },
+      onOnline: () async {
+        await _ref.read(licenseProvider.notifier).refresh();
+        await _ref.read(modulesProvider.notifier).refresh();
+      },
     );
     _listen();
   }
@@ -323,6 +386,10 @@ class SyncController {
         if ((hostId == null || hostId.isEmpty) && settings.hostId != null) {
           await _ref.read(sessionProvider.notifier).setHost(baseUrl, hostId: settings.hostId);
         }
+      } catch (_) {}
+      try {
+        await _ref.read(licenseProvider.notifier).refresh();
+        await _ref.read(modulesProvider.notifier).refresh();
       } catch (_) {}
       try {
         final floor = await api.fetchFloor();

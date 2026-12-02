@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { orders } from '../db/index';
+import { isTrialExpired } from '../license/licenseService';
 import { requireAdmin, requireAuth } from '../middleware/auth';
 import { HttpError } from '../middleware/errorHandler';
 import {
@@ -11,6 +12,12 @@ import {
   updateOrder,
 } from '../services/orderService';
 import { Limits } from '../../validation/limits';
+
+function assertOrdersAllowed(): void {
+  if (isTrialExpired()) {
+    throw new HttpError(403, 'Trial expired — renew your license to create orders', 'TRIAL_EXPIRED');
+  }
+}
 
 const itemSchema = z.object({
   id: z.string().min(1),
@@ -54,6 +61,7 @@ function localDate(d = new Date()): string {
 
 export const orderRoutes: FastifyPluginAsync = async (app) => {
   app.post('/api/sync/orders', async (request, reply) => {
+    assertOrdersAllowed();
     const body = orderSubmitBody.parse(request.body);
     try {
       const result = submitOrder(body);

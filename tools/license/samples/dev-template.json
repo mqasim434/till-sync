@@ -1,0 +1,27 @@
+{
+  "license_id": "TS-DEV-001",
+  "client_id": "demo-restaurant",
+  "business_name": "Demo Restaurant",
+  "issued_at": "2026-12-01T00:00:00Z",
+  "valid_until": null,
+  "trial": false,
+  "plan": "offline_lan",
+  "max_devices": 8,
+  "modules": [
+    "core",
+    "waiter",
+    "tables",
+    "kitchen",
+    "hall_display",
+    "inventory",
+    "staff",
+    "expenses",
+    "reports"
+  ],
+  "branding": {
+    "name": "Demo Restaurant",
+    "phone": "0300 0000000",
+    "address": "Main Bazaar",
+    "accent": "#F2A541"
+  }
+}

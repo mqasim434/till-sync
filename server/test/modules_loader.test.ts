@@ -3,10 +3,14 @@ import Fastify from 'fastify';
 import { registerRoutes } from '../src/routes';
 import { resolveEnabledModules, setEnabledModules } from '../src/core/modules';
 
+const ALL_MODULES =
+  'core,waiter,tables,kitchen,hall_display,inventory,staff,expenses,reports';
+
 describe('module loader', () => {
   afterEach(() => {
-    delete process.env.TILLSYNC_MODULES;
-    setEnabledModules(resolveEnabledModules());
+    process.env.NODE_ENV = 'development';
+    process.env.TILLSYNC_MODULES = ALL_MODULES;
+    setEnabledModules(resolveEnabledModules(ALL_MODULES));
   });
 
   it('resolves core,waiter without optional modules', () => {
@@ -21,8 +25,9 @@ describe('module loader', () => {
   });
 
   it('returns 404 for disabled module routes and keeps orders', async () => {
+    process.env.NODE_ENV = 'development';
     process.env.TILLSYNC_MODULES = 'core,waiter';
-    setEnabledModules(resolveEnabledModules());
+    setEnabledModules(resolveEnabledModules(process.env.TILLSYNC_MODULES));
 
     const app = Fastify();
     await registerRoutes(app);
@@ -53,7 +58,7 @@ describe('module loader', () => {
     const health = await app.inject({ method: 'GET', url: '/api/health' });
     expect(health.statusCode).toBe(200);
     const body = health.json() as { api_version: number; features: string[]; modules: string[] };
-    expect(body.api_version).toBe(7);
+    expect(body.api_version).toBe(8);
     expect(body.modules).toEqual(expect.arrayContaining(['core', 'waiter']));
     expect(body.features).toEqual(expect.arrayContaining(['core', 'waiter', 'mark-paid']));
 
