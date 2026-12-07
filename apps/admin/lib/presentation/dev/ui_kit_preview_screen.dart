@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:lucide_icons/lucide_icons.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:tillsync_ui/tillsync_ui.dart';
 import 'package:tillsync_ui/widgets/ui/qty_stepper.dart' as kit;
 import 'package:tillsync_ui/widgets/ui/segmented_tabs.dart' as kit_tabs;

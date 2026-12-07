@@ -23,7 +23,7 @@ dependencies:
   file_picker: ^8.1.4
   qr_flutter: ^4.1.0
   mobile_scanner: ^7.4.2
-  lucide_icons: ^0.257.0
+  lucide_icons_flutter: ^4.0.5
   window_manager: ^0.5.2
   # Direct dep so the Windows audio plugin is always registered in the admin binary.
   audioplayers: ^6.4.0
