@@ -1,0 +1,15 @@
+{
+  "name": "tillsync-workspace-tools",
+  "private": true,
+  "description": "Repo-root scripts for license tools and client packaging",
+  "scripts": {
+    "build:client": "tsx tools/build/build.ts",
+    "license:verify": "tsx tools/license/verify.ts",
+    "license:sign": "tsx tools/license/sign.ts",
+    "license:keygen": "tsx tools/license/keygen.ts"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3"
+  }
+}

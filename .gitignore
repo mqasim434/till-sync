@@ -10,18 +10,26 @@ npm-debug.log*
 # Design handoff (local only — Cursor reads from disk)
 tillsync-design/
 
+# Client packaging output
+/dist/
+/node_modules/
+
 # Flutter workspace
 **/.dart_tool/
 **/.flutter-plugins
 **/.flutter-plugins-dependencies
 **/.packages
 **/build/
+!tools/build/
+!tools/build/**
+tools/build/.cache/
 **/.idea/
 **/*.iml
 **/.metadata
 
 # Apps / packages Android
 apps/**/android/.gradle/
+apps/**/android/.kotlin/
 apps/**/android/local.properties
 packages/**/android/.gradle/
 packages/**/android/local.properties

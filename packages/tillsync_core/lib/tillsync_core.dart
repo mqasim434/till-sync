@@ -1,6 +1,7 @@
 library tillsync_core;
 
 export 'app_kind.dart';
+export 'app_version.dart';
 export 'device.dart';
 export 'host_process.dart';
 export 'noop_host_process.dart';

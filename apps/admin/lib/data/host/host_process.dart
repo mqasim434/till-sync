@@ -132,9 +132,10 @@ class HostProcessService implements HostProcess {
         return false;
       }
 
-      final nodeExe = await _resolveNodeExecutable();
+      final nodeExe = await _resolveNodeExecutable(serverDir: serverDir);
       if (nodeExe == null) {
-        lastError = 'Node.js not found. Install Node LTS and restart the app.';
+        lastError =
+            'Node.js not found. Packaged builds ship host/node/; for development install Node LTS.';
         _log(lastError!);
         return false;
       }
@@ -260,7 +261,16 @@ sh.Run """${q(nodeWin)}"" ""${q(scriptWin)}""", 0, False
     }
   }
 
-  Future<String?> _resolveNodeExecutable() async {
+  /// Prefer the portable Node shipped next to the host (`host/node/`), then PATH.
+  Future<String?> _resolveNodeExecutable({Directory? serverDir}) async {
+    final bundled = await _bundledNodeCandidates(serverDir: serverDir);
+    for (final path in bundled) {
+      if (await File(path).exists()) {
+        _log('using bundled node: $path');
+        return path;
+      }
+    }
+
     if (Platform.isWindows) {
       try {
         final result = await Process.run('where.exe', ['node'], runInShell: false);
@@ -294,6 +304,27 @@ sh.Run """${q(nodeWin)}"" ""${q(scriptWin)}""", 0, False
       }
     } catch (_) {}
     return 'node';
+  }
+
+  Future<List<String>> _bundledNodeCandidates({Directory? serverDir}) async {
+    final out = <String>[];
+    final dirs = <String>[];
+    if (serverDir != null) dirs.add(serverDir.path);
+    try {
+      dirs.add(File(Platform.resolvedExecutable).parent.path);
+    } catch (_) {}
+    dirs.add(Directory.current.path);
+
+    for (final dir in dirs) {
+      if (Platform.isWindows) {
+        out.add(p.join(dir, 'node', 'node.exe'));
+        out.add(p.join(dir, 'host', 'node', 'node.exe'));
+      } else {
+        out.add(p.join(dir, 'node', 'bin', 'node'));
+        out.add(p.join(dir, 'host', 'node', 'bin', 'node'));
+      }
+    }
+    return out;
   }
 
   Future<Directory?> _resolveServerDir() async {

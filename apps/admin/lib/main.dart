@@ -33,6 +33,7 @@ Future<void> main() async {
         skipTaskbar: false,
       );
       await windowManager.waitUntilReadyToShow(options, () async {
+        await windowManager.setTitle(kBrandName);
         await windowManager.setTitleBarStyle(TitleBarStyle.hidden);
         await windowManager.setFullScreen(true);
         await windowManager.show();

@@ -14,6 +14,7 @@ import { productRoutes } from '../core/routes/products';
 import { settingsRoutes } from '../core/routes/settings';
 import { userRoutes } from '../core/routes/users';
 import { MODULE_CATALOG } from '../modules/registry';
+import { readAppVersion } from '../core/version';
 
 /** Bump when clients must detect an outdated host and force restart. */
 export const API_VERSION = 10;
@@ -73,6 +74,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   app.get('/api/health', async () => ({
     ok: true,
     service: 'tillsync-host',
+    version: readAppVersion(),
     api_version: API_VERSION,
     host_id: settings.getHostId(),
     license_state: getLicenseState(),

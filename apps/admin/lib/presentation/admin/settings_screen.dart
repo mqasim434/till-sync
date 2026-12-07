@@ -803,6 +803,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               Expanded(
                 child: Column(
                   children: [
+                    _kv('Version', kAppVersion),
                     _kv('Host ID', shortId),
                     _kv('LAN address', lan),
                     _kv('Paired devices', 'See waiter tablets', last: true),
