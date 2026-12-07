@@ -1641,8 +1641,9 @@ class _CartPanel extends StatelessWidget {
     }
     if (table == null) return 'Prints kitchen ticket';
     final hall = table.hallName;
-    if (hall == null || hall.isEmpty)
+    if (hall == null || hall.isEmpty) {
       return 'Prints kitchen ticket · ${table.name}';
+    }
     return 'Prints kitchen ticket · ${table.name}, $hall';
   }
 

@@ -11,6 +11,7 @@ export 'domain/floor_selection.dart';
 export 'domain/ingredient_qty.dart';
 export 'domain/license/license_models.dart';
 export 'domain/models/models.dart';
+export 'domain/module_access.dart';
 export 'domain/outbox_policy.dart';
 export 'domain/pin_auth.dart';
 export 'domain/stock_availability.dart';

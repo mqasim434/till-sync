@@ -184,10 +184,12 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
                       controlAffinity: ListTileControlAffinity.leading,
                       onChanged: (v) => setLocal(() {
                         useDefault = v ?? true;
-                        if (useDefault) selected
-                          ..clear()
-                          ..addAll(licensed)
-                          ..add('core');
+                        if (useDefault) {
+                          selected
+                            ..clear()
+                            ..addAll(licensed)
+                            ..add('core');
+                        }
                       }),
                     ),
                     const Divider(),

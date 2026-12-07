@@ -213,38 +213,24 @@ List<AdminModule> visibleLauncherModules({
 }) {
   final out = <AdminModule>[];
   for (final m in adminModules()) {
-    if (m.id == 'settings') {
-      if (isAdmin) out.add(m);
-      continue;
-    }
-    if (m.moduleId == 'rider' || m.addOn) {
-      // Reserved / explicit add-ons: dashed tile only when not active.
-      if (!isLicensed(m.moduleId)) {
+    final kind = launcherTileKind(
+      tileId: m.id,
+      moduleId: m.moduleId,
+      isAdmin: isAdmin,
+      isLicensed: isLicensed(m.moduleId),
+      isExplicitAddOn: m.addOn,
+      userAllowedModules: userAllowedModules,
+    );
+    switch (kind) {
+      case LauncherTileKind.active:
+        out.add(m);
+      case LauncherTileKind.addOn:
         out.add(m.copyAsAddOn());
-      }
-      continue;
+      case LauncherTileKind.hidden:
+        break;
     }
-
-    final licensed = isLicensed(m.moduleId);
-    final userOk = userAllowedModules == null ||
-        userAllowedModules.contains(m.moduleId) ||
-        userAllowedModules.contains(m.id);
-
-    if (licensed && userOk) {
-      out.add(m);
-    } else if (!licensed && !isReservedModuleId(m.moduleId)) {
-      // Sellable but not in license → dashed add-on.
-      out.add(m.copyAsAddOn());
-    }
-    // Reserved (except rider handled above) stay off the launcher.
   }
   return out;
-}
-
-bool isReservedModuleId(String id) {
-  return id == 'rider' ||
-      id == 'online_ordering' ||
-      id.startsWith('tax_');
 }
 
 extension on AdminModule {

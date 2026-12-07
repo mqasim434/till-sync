@@ -6,7 +6,10 @@
     "build:client": "tsx tools/build/build.ts",
     "license:verify": "tsx tools/license/verify.ts",
     "license:sign": "tsx tools/license/sign.ts",
-    "license:keygen": "tsx tools/license/keygen.ts"
+    "license:keygen": "tsx tools/license/keygen.ts",
+    "seed:demo": "tsx tools/dev/seed_demo.ts",
+    "typecheck:server": "npm --prefix server run typecheck",
+    "test:server": "npm --prefix server test"
   },
   "devDependencies": {
     "tsx": "^4.19.2",

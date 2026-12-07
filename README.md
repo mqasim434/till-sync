@@ -1,45 +1,52 @@
 # TillSync
 
-Offline LAN point-of-sale. The **admin desktop** runs the host (Node.js, source of truth) and the full admin app. **Waiter tablets** run the separate TillSync Waiter app.
+Offline LAN point-of-sale. Separate apps share `tillsync_core` / `tillsync_ui`. The **counter** Windows app starts the Node host (source of truth). Tablets and TVs never run the host.
 
 ```
-[Waiter tablet]  -- REST + WebSocket --  [LAN]  --  [Admin desktop: Flutter + Node host]
- local Drift DB + outbox                     mDNS: tillsync-host
-                                             auto-print customer + kitchen
+[Waiter / Kitchen / Hall display]  -- REST + WS --  [LAN]  --  [Counter: Flutter + Node host]
+ local cache / display queue                                 mDNS tillsync-host · SQLite · printers
+```
+
+## Layout
+
+```
+pubspec.yaml                 Dart pub workspace
+packages/tillsync_core/      Models, API, sync, Drift, license helpers
+packages/tillsync_ui/        Tokens, fonts, shared screens
+apps/admin/                  Windows counter (starts host)
+apps/waiter/                 Android waiter tablet
+apps/kitchen/                Android kitchen display
+apps/hall_display/           Android TV hall queue
+server/                      Node host (core + modules)
+tools/license/               Sign / verify licenses
+tools/build/                 Client packaging (Phase 8)
+tools/dev/seed_demo.ts       Demo data for screenshots
+docs/                        Modules, licensing, discovery, refactor plan
+VERSION                      Single product version for all apps
 ```
 
 ## Quick start
 
-### 1. Host (Node.js)
+### 1. Host
 
 ```bash
 cd server
 npm install
-npm run build   # produces dist/ for production auto-start
-npm run dev     # or: npm start
+npm run build
+npm run dev          # or: npm start
 ```
 
-On the **admin Windows laptop**, the Flutter desktop app will try to **auto-start** the host on launch (and restart it if health checks fail). For that to work:
+Default admin: **Admin** / **1234**. Port `3000`. Development unlocks modules via `TILLSYNC_MODULES` (see `server/test/setup.ts`).
 
-1. Build the host once: `cd server && npm run build`
-2. Keep the `server/` folder next to the app (dev: repo `server/`; packaged: place `server/` or `host/` beside the `.exe` with `dist/index.js` + `node_modules`)
-3. Ensure `node` is on the system PATH
+Optional demo data:
 
-Tablets never start the host — only the counter PC does.
-
-On first boot the host seeds a default admin user named `Admin` with PIN `1234`. It listens on `0.0.0.0:3000`, advertises as `tillsync-host`, and snapshots SQLite every 15 minutes into `server/backups/`.
-
-| Variable | Default | Meaning |
-|---|---|---|
-| `PORT` | `3000` | HTTP + WebSocket port |
-| `HOST` | `0.0.0.0` | Bind address |
-| `LOCATION_NAME` | `TillSync` | Restaurant name on receipts / mDNS |
-| `CUSTOMER_PRINTER` / `KITCHEN_PRINTER` | unset | ESC/POS paths |
-| `LOG_LEVEL` | `info` | Pino log level |
+```bash
+npx tsx tools/dev/seed_demo.ts
+# or wipe transactional rows first:
+npx tsx tools/dev/seed_demo.ts --reset
+```
 
 ### 2. Flutter workspace
-
-From the repo root:
 
 ```bash
 dart pub get
@@ -47,34 +54,39 @@ cd packages/tillsync_core
 dart run build_runner build --delete-conflicting-outputs
 ```
 
-**Admin (Windows counter PC):**
+| App | Command |
+|---|---|
+| Counter | `cd apps/admin && flutter run -d windows` |
+| Waiter | `cd apps/waiter && flutter run -d <android>` |
+| Kitchen | `cd apps/kitchen && flutter run -d <android>` |
+| Hall display | `cd apps/hall_display && flutter run -d <android-tv-or-emulator>` |
+
+Pair each LAN app to the host (discovery or IP). Kitchen uses a kitchen/admin PIN. Hall display uses **Settings → Devices → Pair hall display** (6-digit code, no PIN).
+
+Packaged counters prefer bundled `host/node/node.exe`; development falls back to PATH Node.
+
+### 3. Root tooling
 
 ```bash
-cd apps/admin
-flutter run -d windows
+npm install
+npx tsx tools/license/verify.ts --in path/to/client.license.json
+npx tsx tools/build/build.ts --generic   # Windows: counter + host; also builds APKs
 ```
 
-**Waiter (Android tablet):**
+## Docs
+
+| Doc | Topic |
+|---|---|
+| [DEPLOY.md](DEPLOY.md) | Install counter, tablets, TV; firewall; license import |
+| [docs/LICENSING.md](docs/LICENSING.md) | Keygen, sign, verify, private key location |
+| [docs/MODULES.md](docs/MODULES.md) | Catalog + how to add a module |
+| [docs/LAN_DISCOVERY.md](docs/LAN_DISCOVERY.md) | mDNS / UDP discovery |
+| [docs/TILLSYNC_MODULAR_REFACTOR.md](docs/TILLSYNC_MODULAR_REFACTOR.md) | Full modular plan |
+
+## Checks
 
 ```bash
-cd apps/waiter
-flutter run -d <android-tablet>
-```
-
-Pair to the host (auto-discovery or IP), then sign in with name + PIN. Admins on the counter PC get the full launcher. Waiters on tablets get menu + today's orders.
-
-## Production deploy
-
-See **[DEPLOY.md](DEPLOY.md)** for the full client-laptop + waiter-tablet install guide (build kit, folder layout, firewall, first login, backups, updates).
-
-## Layout
-
-```
-pubspec.yaml              Dart pub workspace root
-packages/tillsync_core/   Models, API, sync, Drift DB, providers
-packages/tillsync_ui/     Tokens, fonts, widget kit, shared screens
-apps/admin/               Admin desktop (Windows) — starts Node host
-apps/waiter/              Waiter tablet (Android)
-server/                   Node.js + Fastify host
-DEPLOY.md                 Production deployment guide
+cd server && npm run typecheck && npm test
+flutter analyze apps/admin apps/waiter apps/kitchen apps/hall_display packages/tillsync_core packages/tillsync_ui
+flutter test packages/tillsync_core
 ```

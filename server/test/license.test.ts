@@ -92,6 +92,49 @@ describe('license host behaviour', () => {
     expect(loaded.modules).toEqual(['core']);
   });
 
+  it('marks support_expired vs trial_expired from valid_until', () => {
+    const past = '2020-01-01T00:00:00Z';
+    const support = activateLicense(
+      signLicense(
+        {
+          license_id: 'TS-SUP',
+          client_id: 'c',
+          business_name: 'Cafe',
+          issued_at: '2019-01-01T00:00:00Z',
+          valid_until: past,
+          trial: false,
+          plan: 'offline_lan',
+          max_devices: 2,
+          modules: ['core', 'waiter'],
+          branding: { name: 'Cafe', phone: '', address: '' },
+        },
+        privatePem,
+      ),
+    );
+    expect(support.ok).toBe(true);
+    if (support.ok) expect(support.state).toBe('support_expired');
+
+    const trial = activateLicense(
+      signLicense(
+        {
+          license_id: 'TS-TRIAL',
+          client_id: 'c',
+          business_name: 'Cafe',
+          issued_at: '2019-01-01T00:00:00Z',
+          valid_until: past,
+          trial: true,
+          plan: 'offline_lan',
+          max_devices: 2,
+          modules: ['core', 'waiter'],
+          branding: { name: 'Cafe', phone: '', address: '' },
+        },
+        privatePem,
+      ),
+    );
+    expect(trial.ok).toBe(true);
+    if (trial.ok) expect(trial.state).toBe('trial_expired');
+  });
+
   it('upload [core,waiter] hides other module routes', async () => {
     const admin = seedUser({ name: 'Admin', role: 'admin' });
     const app = Fastify();

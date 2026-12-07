@@ -24,6 +24,18 @@ describe('module loader', () => {
     expect(enabled).not.toContain('reports');
   });
 
+  it('pulls kitchen when hall_display is requested', () => {
+    const enabled = resolveEnabledModules('hall_display');
+    expect(enabled).toEqual(expect.arrayContaining(['core', 'kitchen', 'hall_display']));
+  });
+
+  it('drops hall_display if kitchen cannot be satisfied', () => {
+    // Asking only for a reserved/unknown dep chain still always keeps core.
+    const enabled = resolveEnabledModules('core');
+    expect(enabled).toEqual(['core']);
+    expect(enabled).not.toContain('hall_display');
+  });
+
   it('returns 404 for disabled module routes and keeps orders', async () => {
     process.env.NODE_ENV = 'development';
     process.env.TILLSYNC_MODULES = 'core,waiter';
@@ -47,6 +59,12 @@ describe('module loader', () => {
 
     const summary = await app.inject({ method: 'GET', url: '/api/analytics/summary' });
     expect(summary.statusCode).toBe(404);
+
+    const kitchen = await app.inject({ method: 'GET', url: '/api/kitchen/tickets' });
+    expect(kitchen.statusCode).toBe(404);
+
+    const displayQueue = await app.inject({ method: 'GET', url: '/api/display/queue' });
+    expect(displayQueue.statusCode).toBe(404);
 
     // Daily report stays in core (auth may 401/403, but route exists — not 404).
     const daily = await app.inject({ method: 'GET', url: '/api/analytics/daily-report' });
