@@ -4,7 +4,7 @@
  * Never commit the private key.
  */
 export const LICENSE_PUBLIC_KEY_PEM = `-----BEGIN PUBLIC KEY-----
-MCowBQYDK2VwAyEAIfUKVGYAxOEPfNbtStOlNxlvO8moUCETrZpoPbgABvQ=
+MCowBQYDK2VwAyEAo5I06AD+8KrgcErSqh6IEDB+l8DdWVq6dHV1GCnWV0Y=
 -----END PUBLIC KEY-----
 `;
 
