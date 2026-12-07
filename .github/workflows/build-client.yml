@@ -1,0 +1,176 @@
+name: Build client pack
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Product version (blank = VERSION file)
+        required: false
+        type: string
+      generic:
+        description: Build every app with no pre-installed license
+        required: true
+        type: boolean
+        default: true
+      license_b64:
+        description: Base64 of a signed *.license.json (ignored when generic=true)
+        required: false
+        type: string
+      brand_name:
+        description: Optional brand / window title
+        required: false
+        type: string
+
+# Never store the Ed25519 private key here. Licenses arrive already signed.
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      client_id: ${{ steps.meta.outputs.client_id }}
+      modules: ${{ steps.meta.outputs.modules }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install tool deps
+        run: npm install
+
+      - name: Resolve version
+        id: ver
+        run: |
+          if [ -n "${{ inputs.version }}" ]; then
+            echo "version=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=$(tr -d '\r\n' < VERSION)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Write license (if provided)
+        if: ${{ inputs.generic != true && inputs.license_b64 != '' }}
+        run: |
+          mkdir -p /tmp/tillsync
+          echo "${{ inputs.license_b64 }}" | base64 -d > /tmp/tillsync/client.license.json
+          npx tsx tools/license/verify.ts --in /tmp/tillsync/client.license.json
+
+      - name: License metadata
+        id: meta
+        run: |
+          if [ "${{ inputs.generic }}" = "true" ]; then
+            echo "client_id=generic" >> "$GITHUB_OUTPUT"
+            echo "modules=waiter,kitchen,hall_display" >> "$GITHUB_OUTPUT"
+          else
+            node -e "
+              const l=require('/tmp/tillsync/client.license.json');
+              const ms=(l.modules||[]).filter(m=>['waiter','kitchen','hall_display'].includes(m));
+              console.log('client_id='+l.client_id);
+              console.log('modules='+ms.join(','));
+            " >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload license artifact
+        if: ${{ inputs.generic != true && inputs.license_b64 != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-license
+          path: /tmp/tillsync/client.license.json
+          if-no-files-found: ignore
+
+  counter-windows:
+    needs: prepare
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Install tool deps
+        run: npm install
+
+      - name: Install server deps
+        working-directory: server
+        run: npm ci
+
+      - name: Download license
+        if: ${{ inputs.generic != true }}
+        uses: actions/download-artifact@v4
+        with:
+          name: signed-license
+          path: _license
+
+      - name: Build counter + bundled host
+        shell: bash
+        run: |
+          EXTRA=()
+          if [ -n "${{ inputs.brand_name }}" ]; then
+            EXTRA+=(--brand-name "${{ inputs.brand_name }}")
+          fi
+          if [ "${{ inputs.generic }}" = "true" ]; then
+            npx tsx tools/build/build.ts --generic --skip-android --version "${{ needs.prepare.outputs.version }}" "${EXTRA[@]}"
+          else
+            npx tsx tools/build/build.ts --license _license/client.license.json --skip-android --version "${{ needs.prepare.outputs.version }}" "${EXTRA[@]}"
+          fi
+
+      - name: Upload counter pack
+        uses: actions/upload-artifact@v4
+        with:
+          name: counter-windows
+          path: dist/**/counter-windows.zip
+
+  android-apks:
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Install tool deps
+        run: npm install
+
+      - name: Download license
+        if: ${{ inputs.generic != true }}
+        uses: actions/download-artifact@v4
+        with:
+          name: signed-license
+          path: _license
+
+      - name: Build Android APKs
+        run: |
+          EXTRA=()
+          if [ -n "${{ inputs.brand_name }}" ]; then
+            EXTRA+=(--brand-name "${{ inputs.brand_name }}")
+          fi
+          if [ "${{ inputs.generic }}" = "true" ]; then
+            npx tsx tools/build/build.ts --generic --skip-windows --version "${{ needs.prepare.outputs.version }}" "${EXTRA[@]}"
+          else
+            npx tsx tools/build/build.ts --license _license/client.license.json --skip-windows --version "${{ needs.prepare.outputs.version }}" "${EXTRA[@]}"
+          fi
+
+      - name: Upload APK zips
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apks
+          path: |
+            dist/**/*-android.zip
+            dist/**/README.txt
