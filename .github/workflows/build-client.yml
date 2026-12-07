@@ -40,6 +40,10 @@ jobs:
       - name: Install tool deps
         run: npm install
 
+      - name: Install server deps
+        working-directory: server
+        run: npm ci
+
       - name: Resolve version
         id: ver
         run: |
@@ -89,9 +93,11 @@ jobs:
         with:
           node-version: '22'
 
+      # Pin: Flutter 3.50+ makes IconData final; lucide_icons 0.257 still extends it.
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: '3.29.3'
 
       - name: Install tool deps
         run: npm install
@@ -141,12 +147,18 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      # Pin: same lucide_icons / IconData constraint as Windows job.
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: '3.29.3'
 
       - name: Install tool deps
         run: npm install
+
+      - name: Install server deps
+        working-directory: server
+        run: npm ci
 
       - name: Download license
         if: ${{ inputs.generic != true }}
