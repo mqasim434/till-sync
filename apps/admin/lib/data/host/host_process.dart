@@ -45,7 +45,8 @@ class HostProcessService implements HostProcess {
   }
 
   /// Minimum `/api/health.api_version` required by this client build.
-  static const requiredApiVersion = 4;
+  /// Keep in sync with server `API_VERSION` (hall display module needs 10+).
+  static const requiredApiVersion = 10;
 
   /// Ensure a host is reachable on localhost. Starts one if needed.
   /// If an old host is healthy but missing APIs, it is restarted.

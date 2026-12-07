@@ -1,9 +1,10 @@
-import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
+import 'dart:async';
 import 'dart:io' show exit, Platform;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'package:tillsync_core/tillsync_core.dart';
@@ -27,6 +28,9 @@ class LauncherScreen extends ConsumerStatefulWidget {
 class _LauncherScreenState extends ConsumerState<LauncherScreen> {
   String _restaurant = 'TillSync';
   bool _isFullScreen = true;
+  Order? _toastOrder;
+  Timer? _toastTimer;
+  final _notifKey = GlobalKey();
 
   @override
   void initState() {
@@ -35,6 +39,103 @@ class _LauncherScreenState extends ConsumerState<LauncherScreen> {
       _loadRestaurant();
       _syncFullScreenFlag();
     });
+  }
+
+  @override
+  void dispose() {
+    _toastTimer?.cancel();
+    super.dispose();
+  }
+
+  void _showOrderToast(Order order) {
+    _toastTimer?.cancel();
+    setState(() => _toastOrder = order);
+    _toastTimer = Timer(const Duration(seconds: 8), () {
+      if (mounted) setState(() => _toastOrder = null);
+    });
+  }
+
+  void _openOrdersFromAlert(Order order) {
+    ref.read(incomingOrderAlertsProvider.notifier).dismiss(order.id);
+    setState(() => _toastOrder = null);
+    widget.onOpenModule('orders');
+  }
+
+  Future<void> _showNotificationsMenu() async {
+    final alerts = ref.read(incomingOrderAlertsProvider);
+    final box = _notifKey.currentContext?.findRenderObject() as RenderBox?;
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox?;
+    if (box == null || overlay == null) return;
+    final offset = box.localToGlobal(Offset.zero, ancestor: overlay);
+    final selected = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(
+        offset.dx,
+        offset.dy + box.size.height + 6,
+        overlay.size.width - offset.dx - box.size.width,
+        0,
+      ),
+      items: [
+        if (alerts.unread.isEmpty)
+          const PopupMenuItem<String>(
+            enabled: false,
+            value: 'empty',
+            child: Text('No new waiter orders'),
+          )
+        else ...[
+          for (final order in alerts.unread.take(8))
+            PopupMenuItem<String>(
+              value: order.id,
+              child: SizedBox(
+                width: 260,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      order.displayId,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    Text(
+                      [
+                        order.orderType.label,
+                        if (order.tableNumber?.isNotEmpty == true) order.tableNumber!,
+                        if (order.placedByName?.isNotEmpty == true) order.placedByName!,
+                      ].join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12, color: Color(0xFF6A665C)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          const PopupMenuDivider(),
+          const PopupMenuItem<String>(
+            value: 'clear',
+            child: Text('Clear all'),
+          ),
+        ],
+      ],
+    );
+    if (!mounted || selected == null) return;
+    if (selected == 'clear') {
+      ref.read(incomingOrderAlertsProvider.notifier).clear();
+      setState(() => _toastOrder = null);
+      return;
+    }
+    if (selected == 'empty') return;
+    Order? match;
+    for (final o in alerts.unread) {
+      if (o.id == selected) {
+        match = o;
+        break;
+      }
+    }
+    if (match != null) {
+      _openOrdersFromAlert(match);
+    } else {
+      widget.onOpenModule('orders');
+    }
   }
 
   Future<void> _syncFullScreenFlag() async {
@@ -66,7 +167,15 @@ class _LauncherScreenState extends ConsumerState<LauncherScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<IncomingOrderAlertsState>(incomingOrderAlertsProvider, (prev, next) {
+      if (next.epoch == (prev?.epoch ?? 0)) return;
+      final order = next.latest;
+      if (order == null) return;
+      _showOrderToast(order);
+    });
+
     final session = ref.watch(sessionProvider);
+    final alerts = ref.watch(incomingOrderAlertsProvider);
     final orders = ref
         .watch(ordersProvider)
         .maybeWhen(data: (v) => v, orElse: () => const <Order>[]);
@@ -144,7 +253,10 @@ class _LauncherScreenState extends ConsumerState<LauncherScreen> {
 
     return SizedBox.expand(
       child: TillWallpaper(
-        child: Column(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             TillMenuBar(
@@ -181,6 +293,13 @@ class _LauncherScreenState extends ConsumerState<LauncherScreen> {
                 ],
               ),
               trailing: [
+                KeyedSubtree(
+                  key: _notifKey,
+                  child: _NotificationBell(
+                    count: alerts.count,
+                    onPressed: _showNotificationsMenu,
+                  ),
+                ),
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -353,6 +472,184 @@ class _LauncherScreenState extends ConsumerState<LauncherScreen> {
                   onLock: widget.onLock,
                 ),
               ),
+            ),
+          ],
+        ),
+            if (_toastOrder != null)
+              Positioned(
+                top: TsSize.menuBarHeight + 16,
+                right: wide ? 56 : 28,
+                child: _IncomingOrderToast(
+                  order: _toastOrder!,
+                  onOpen: () => _openOrdersFromAlert(_toastOrder!),
+                  onDismiss: () {
+                    final id = _toastOrder?.id;
+                    setState(() => _toastOrder = null);
+                    if (id != null) {
+                      ref.read(incomingOrderAlertsProvider.notifier).dismiss(id);
+                    }
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NotificationBell extends StatelessWidget {
+  const _NotificationBell({required this.count, required this.onPressed});
+
+  final int count;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        IconButton(
+          tooltip: count == 0 ? 'Notifications' : '$count new order${count == 1 ? '' : 's'}',
+          onPressed: onPressed,
+          style: IconButton.styleFrom(
+            minimumSize: const Size(36, 36),
+            fixedSize: const Size(36, 36),
+            foregroundColor: Colors.white,
+            padding: EdgeInsets.zero,
+          ),
+          icon: Icon(
+            count > 0 ? Icons.notifications_active_rounded : Icons.notifications_none_rounded,
+            size: 20,
+          ),
+        ),
+        if (count > 0)
+          Positioned(
+            top: 4,
+            right: 4,
+            child: Container(
+              constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: TsColors.accent,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: Colors.white, width: 1.5),
+              ),
+              child: Text(
+                count > 9 ? '9+' : '$count',
+                style: const TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                  color: TsColors.onAccent,
+                  height: 1,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _IncomingOrderToast extends StatelessWidget {
+  const _IncomingOrderToast({
+    required this.order,
+    required this.onOpen,
+    required this.onDismiss,
+  });
+
+  final Order order;
+  final VoidCallback onOpen;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final who = order.placedByName?.trim().isNotEmpty == true
+        ? order.placedByName!.trim()
+        : 'Waiter';
+    final where = order.tableNumber?.trim().isNotEmpty == true
+        ? order.tableNumber!.trim()
+        : order.orderType.label;
+
+    return Material(
+      color: Colors.transparent,
+      child: Container(
+        width: 340,
+        padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+        decoration: BoxDecoration(
+          color: TsColors.surfaceRaised,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: TsColors.selectedBorder, width: 1.5),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: TsColors.accent.withValues(alpha: 0.18),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Icon(Icons.restaurant_menu, color: TsColors.accent, size: 22),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'New order · ${order.displayId}',
+                    style: TsText.bodyStrong.copyWith(color: TsColors.textPrimary),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '$who · $where',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TsText.caption.copyWith(color: TsColors.textMuted),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      TextButton(
+                        onPressed: onOpen,
+                        style: TextButton.styleFrom(
+                          foregroundColor: TsColors.accent,
+                          minimumSize: const Size(0, 36),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        child: const Text(
+                          'Open Orders',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: onDismiss,
+                        style: TextButton.styleFrom(
+                          foregroundColor: TsColors.textMuted,
+                          minimumSize: const Size(0, 36),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        child: const Text('Dismiss'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              onPressed: onDismiss,
+              tooltip: 'Dismiss',
+              style: IconButton.styleFrom(
+                minimumSize: const Size(32, 32),
+                fixedSize: const Size(32, 32),
+                foregroundColor: TsColors.textMuted,
+              ),
+              icon: const Icon(Icons.close, size: 18),
             ),
           ],
         ),

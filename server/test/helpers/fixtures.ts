@@ -32,6 +32,8 @@ export function resetTransactionalData(): void {
     DELETE FROM attendance_days;
     DELETE FROM employees;
     DELETE FROM devices;
+    DELETE FROM display_sessions;
+    DELETE FROM display_pairing_codes;
     PRAGMA foreign_keys = ON;
   `);
   // Re-seed default expense categories after wipe.

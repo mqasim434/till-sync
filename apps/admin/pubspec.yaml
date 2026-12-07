@@ -25,6 +25,8 @@ dependencies:
   mobile_scanner: ^7.4.2
   lucide_icons: ^0.257.0
   window_manager: ^0.5.2
+  # Direct dep so the Windows audio plugin is always registered in the admin binary.
+  audioplayers: ^6.4.0
   tillsync_core:
   tillsync_ui:
 

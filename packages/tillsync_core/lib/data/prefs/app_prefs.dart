@@ -15,6 +15,7 @@ class AppPrefs {
   static const _hostId = 'host_id';
   static const _deviceId = 'device_id';
   static const _allowedModules = 'allowed_modules';
+  static const _displayToken = 'display_token';
 
   static Future<AppPrefs> init() async {
     final prefs = await SharedPreferences.getInstance();
@@ -57,6 +58,7 @@ class AppPrefs {
       hostBaseUrl: _prefs.getString(_host),
       hostId: _prefs.getString(_hostId),
       allowedModules: allowed,
+      displayToken: _prefs.getString(_displayToken),
     );
   }
 
@@ -75,6 +77,7 @@ class AppPrefs {
     } else {
       await _prefs.setString(_allowedModules, session.allowedModules!.join(','));
     }
+    await _setOrRemove(_displayToken, session.displayToken);
   }
 
   Future<void> _setOrRemove(String key, String? value) async {

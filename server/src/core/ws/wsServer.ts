@@ -13,7 +13,13 @@ interface ClientState {
   socket: WebSocket;
   userId: string | null;
   deviceId: string | null;
+  app: DeviceApp | null;
   lastPingAt: number;
+}
+
+function allowDisplayWs(deviceId: string): boolean {
+  const existing = devices.getById(deviceId);
+  return !!existing && existing.revoked === 0 && existing.app === 'display';
 }
 
 export function startWebSocketServer(app: FastifyInstance): WebSocketServer {
@@ -22,10 +28,11 @@ export function startWebSocketServer(app: FastifyInstance): WebSocketServer {
 
   onBroadcast((event) => {
     const payload = JSON.stringify(event);
-    for (const [socket] of clients) {
-      if (socket.readyState === WebSocket.OPEN) {
-        socket.send(payload);
-      }
+    for (const [socket, state] of clients) {
+      if (socket.readyState !== WebSocket.OPEN) continue;
+      // Hall displays only receive kitchen status events (privacy + noise).
+      if (state.app === 'display' && event.type !== 'order.kitchen') continue;
+      socket.send(payload);
     }
   });
 
@@ -35,20 +42,42 @@ export function startWebSocketServer(app: FastifyInstance): WebSocketServer {
     const deviceId = url.searchParams.get('device_id');
     const appHeader = (req.headers['x-app'] as string | undefined)?.trim();
     const appParam = url.searchParams.get('app') ?? appHeader;
+    const appId =
+      appParam && APPS.has(appParam as DeviceApp) ? (appParam as DeviceApp) : null;
     const state: ClientState = {
       socket,
       userId,
       deviceId,
+      app: appId,
       lastPingAt: Date.now(),
     };
     clients.set(socket, state);
-    app.log.info({ userId, deviceId }, 'websocket client connected');
+    app.log.info({ userId, deviceId, app: appId }, 'websocket client connected');
 
-    if (deviceId && appParam && APPS.has(appParam as DeviceApp)) {
+    if (deviceId && appId === 'display') {
+      if (!allowDisplayWs(deviceId)) {
+        send(socket, {
+          type: 'sync.ack',
+          id: '',
+          status: 'error',
+          error: 'DISPLAY_NOT_PAIRED',
+        });
+        socket.close(1008, 'DISPLAY_NOT_PAIRED');
+        clients.delete(socket);
+        return;
+      }
+      const maxDevices = getCurrentLicense()?.max_devices ?? 1;
+      devices.touch({
+        deviceId,
+        app: 'display',
+        userId,
+        maxDevices,
+      });
+    } else if (deviceId && appId) {
       const maxDevices = getCurrentLicense()?.max_devices ?? 1;
       const result = devices.touch({
         deviceId,
-        app: appParam as DeviceApp,
+        app: appId,
         userId,
         maxDevices,
       });
@@ -124,22 +153,43 @@ async function handleMessage(
     const appId = typeof typed.app === 'string' ? typed.app : null;
     if (deviceId && appId && APPS.has(appId as DeviceApp)) {
       state.deviceId = deviceId;
-      const maxDevices = getCurrentLicense()?.max_devices ?? 1;
-      const result = devices.touch({
-        deviceId,
-        app: appId as DeviceApp,
-        userId: state.userId,
-        maxDevices,
-      });
-      if (!result.ok) {
-        send(state.socket, {
-          type: 'sync.ack',
-          id: '',
-          status: 'error',
-          error: result.code,
+      state.app = appId as DeviceApp;
+      if (appId === 'display') {
+        if (!allowDisplayWs(deviceId)) {
+          send(state.socket, {
+            type: 'sync.ack',
+            id: '',
+            status: 'error',
+            error: 'DISPLAY_NOT_PAIRED',
+          });
+          state.socket.close(1008, 'DISPLAY_NOT_PAIRED');
+          return;
+        }
+        const maxDevices = getCurrentLicense()?.max_devices ?? 1;
+        devices.touch({
+          deviceId,
+          app: 'display',
+          userId: state.userId,
+          maxDevices,
         });
-        state.socket.close(1008, result.code);
-        return;
+      } else {
+        const maxDevices = getCurrentLicense()?.max_devices ?? 1;
+        const result = devices.touch({
+          deviceId,
+          app: appId as DeviceApp,
+          userId: state.userId,
+          maxDevices,
+        });
+        if (!result.ok) {
+          send(state.socket, {
+            type: 'sync.ack',
+            id: '',
+            status: 'error',
+            error: result.code,
+          });
+          state.socket.close(1008, result.code);
+          return;
+        }
       }
     }
     send(state.socket, { type: 'heartbeat.pong' });

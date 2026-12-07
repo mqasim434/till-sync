@@ -16,7 +16,7 @@ import { userRoutes } from '../core/routes/users';
 import { MODULE_CATALOG } from '../modules/registry';
 
 /** Bump when clients must detect an outdated host and force restart. */
-export const API_VERSION = 9;
+export const API_VERSION = 10;
 
 const LEGACY_FEATURE_FLAGS = [
   'mark-paid',

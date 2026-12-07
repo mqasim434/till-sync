@@ -40,7 +40,9 @@ Future<void> main() async {
       });
     } catch (e, st) {
       // Native plugins only load after a full stop/rebuild — don't block app start.
-      debugPrint('[TillSync] window_manager unavailable (full restart needed): $e\n$st');
+      debugPrint(
+        '[TillSync] window_manager unavailable (full restart needed): $e\n$st',
+      );
     }
   }
 

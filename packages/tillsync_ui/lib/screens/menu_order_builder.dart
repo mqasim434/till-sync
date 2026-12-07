@@ -8,6 +8,7 @@ import '../legacy/theme/app_colors.dart';
 import '../legacy/widgets/money_text.dart';
 import '../legacy/widgets/qty_stepper.dart';
 import '../shared/product_photo.dart';
+import '../theme/tillsync_tokens.dart';
 
 class MenuOrderBuilder extends ConsumerStatefulWidget {
   const MenuOrderBuilder({
@@ -154,56 +155,13 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
 
   /// Returns override note when confirmed, or null if cancelled.
   Future<String?> _promptStockOverride(List<String> shortfalls) async {
-    final note = TextEditingController();
-    final ok = await showDialog<bool>(
+    final text = await showDialog<String>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) {
-        return AlertDialog(
-          title: const Text('Stock not available'),
-          content: SizedBox(
-            width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'System stock is low or zero for:\n• ${shortfalls.join('\n• ')}\n\n'
-                  'Kitchen may still have stock. You can order anyway, but a note is required.',
-                  style: const TextStyle(fontFamily: 'Inter', fontSize: 14, height: 1.35),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: note,
-                  autofocus: true,
-                  maxLength: ValidationLimits.orderNote,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Why are you ordering anyway? (required)',
-                    hintText: 'e.g. Chef confirmed leftover chicken in kitchen',
-                    alignLabelWithHint: true,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            FilledButton(
-              onPressed: () {
-                if (note.text.trim().isEmpty) return;
-                Navigator.pop(ctx, true);
-              },
-              child: const Text('Order anyway'),
-            ),
-          ],
-        );
-      },
+      builder: (ctx) => _StockOverrideDialog(shortfalls: shortfalls),
     );
-    final text = note.text.trim();
-    note.dispose();
-    if (ok != true || text.isEmpty) return null;
-    return text;
+    if (text == null || text.trim().isEmpty) return null;
+    return text.trim();
   }
 
   Future<void> _submit() async {
@@ -349,12 +307,15 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
               source: widget.orderSource,
               orderType: _orderType,
             );
+        FocusManager.instance.primaryFocus?.unfocus();
         ref.read(cartProvider.notifier).clear();
         _table.clear();
         _customer.clear();
         setState(() {
           _orderType = OrderType.dineIn;
           _selectedTableId = null;
+          _selectedHallId = null;
+          _showPhoneCart = false;
         });
         widget.onSubmitted?.call();
         if (!mounted) return;
@@ -384,7 +345,7 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
       return;
     }
     final currency = ref.read(currencyProvider);
-    final phone = MediaQuery.sizeOf(context).width < 600;
+    final phone = isPhoneLayout(context);
     late final _VariantPick? result;
     if (phone) {
       result = await showModalBottomSheet<_VariantPick>(
@@ -706,7 +667,7 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
     required FloorPlan floor,
   }) {
     final width = MediaQuery.sizeOf(context).width;
-    final phone = width < 600;
+    final phone = isPhoneLayout(context);
     int qtyFor(Product p) =>
         cart.where((l) => l.product.id == p.id).fold(0, (s, l) => s + l.qty);
     final itemCount = cart.fold(0, (s, l) => s + l.qty);
@@ -759,12 +720,7 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
             _selectedTableId = null;
           }),
           onTableChanged: (id) => setState(() => _selectedTableId = id),
-          onSubmit: () async {
-            await _submit();
-            if (mounted && ref.read(cartProvider).isEmpty) {
-              setState(() => _showPhoneCart = false);
-            }
-          },
+          onSubmit: _submit,
         ),
       );
     }
@@ -855,7 +811,7 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
                 : GridView.builder(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
                     gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: width >= 900 ? 3 : 2,
+                      crossAxisCount: width >= TsBreak.menuGrid ? 3 : 2,
                       mainAxisSpacing: 14,
                       crossAxisSpacing: 14,
                       childAspectRatio: 0.92,
@@ -919,17 +875,17 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
       );
     }
 
+    final bottomPad = 10 + MediaQuery.paddingOf(context).bottom;
+
     return Column(
       children: [
         Expanded(child: catalog),
         if (itemCount > 0)
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+            padding: EdgeInsets.fromLTRB(12, 0, 12, bottomPad),
             child: Material(
               color: AppColors.primary,
               borderRadius: BorderRadius.circular(14),
-              elevation: 6,
-              shadowColor: AppColors.primary.withValues(alpha: 0.4),
               child: InkWell(
                 onTap: () => setState(() => _showPhoneCart = true),
                 borderRadius: BorderRadius.circular(14),
@@ -998,6 +954,73 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
               ),
             ),
           ),
+      ],
+    );
+  }
+}
+
+/// Owns its [TextEditingController] so it is not disposed while the route animates out.
+class _StockOverrideDialog extends StatefulWidget {
+  const _StockOverrideDialog({required this.shortfalls});
+
+  final List<String> shortfalls;
+
+  @override
+  State<_StockOverrideDialog> createState() => _StockOverrideDialogState();
+}
+
+class _StockOverrideDialogState extends State<_StockOverrideDialog> {
+  final _note = TextEditingController();
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Stock not available'),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'System stock is low or zero for:\n• ${widget.shortfalls.join('\n• ')}\n\n'
+              'Kitchen may still have stock. You can order anyway, but a note is required.',
+              style: const TextStyle(fontFamily: 'Inter', fontSize: 14, height: 1.35),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _note,
+              autofocus: true,
+              maxLength: ValidationLimits.orderNote,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Why are you ordering anyway? (required)',
+                hintText: 'e.g. Chef confirmed leftover chicken in kitchen',
+                alignLabelWithHint: true,
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final text = _note.text.trim();
+            if (text.isEmpty) return;
+            Navigator.pop(context, text);
+          },
+          child: const Text('Order anyway'),
+        ),
       ],
     );
   }
@@ -2870,7 +2893,12 @@ class _WaiterPhoneCart extends StatelessWidget {
             ),
           ),
           Container(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              16 + MediaQuery.paddingOf(context).bottom,
+            ),
             decoration: const BoxDecoration(
               border: Border(top: BorderSide(color: AppColors.border)),
             ),
@@ -2882,6 +2910,8 @@ class _WaiterPhoneCart extends StatelessWidget {
                     Expanded(
                       child: Text(
                         'Items ($itemCount) · charges added at counter',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontFamily: 'Inter',
                           fontSize: 14,
@@ -2889,6 +2919,7 @@ class _WaiterPhoneCart extends StatelessWidget {
                         ),
                       ),
                     ),
+                    const SizedBox(width: 8),
                     MoneyText(
                       total,
                       currency: currency,
@@ -2911,6 +2942,8 @@ class _WaiterPhoneCart extends StatelessWidget {
                     submitting
                         ? 'Placing…'
                         : 'Place order · prints kitchen ticket',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontWeight: FontWeight.w700,
                       fontSize: 16,

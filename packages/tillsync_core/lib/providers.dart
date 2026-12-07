@@ -33,6 +33,7 @@ final apiClientProvider = Provider<ApiClient>((ref) {
     TillSyncAppId.admin => 'counter',
     TillSyncAppId.waiter => 'waiter',
     TillSyncAppId.kitchen => 'kitchen',
+    TillSyncAppId.display => 'display',
   };
   api.setDeviceHeaders(deviceId: deviceId, app: app);
   return api;
@@ -138,6 +139,16 @@ class SessionNotifier extends Notifier<DeviceSession> {
     await _persist(next);
   }
 
+  Future<void> setDisplayToken(String token) async {
+    final next = state.copyWith(displayToken: token);
+    await _persist(next);
+  }
+
+  Future<void> clearDisplayToken() async {
+    final next = state.copyWith(clearDisplayToken: true);
+    await _persist(next);
+  }
+
   Future<void> _persist(DeviceSession next) async {
     state = next;
     await ref.read(appPrefsProvider).save(next);
@@ -165,6 +176,51 @@ class FloorPlanNotifier extends StateNotifier<FloorPlan> {
 final ordersProvider = StreamProvider<List<Order>>((ref) {
   return ref.watch(localDbProvider).watchOrders();
 });
+
+/// Remote (waiter / other device) orders that the counter has not dismissed yet.
+class IncomingOrderAlertsState {
+  const IncomingOrderAlertsState({
+    this.unread = const [],
+    this.epoch = 0,
+  });
+
+  final List<Order> unread;
+  /// Bumps on every new alert so UI can toast even if the list was cleared.
+  final int epoch;
+
+  Order? get latest => unread.isEmpty ? null : unread.first;
+  int get count => unread.length;
+}
+
+class IncomingOrderAlertsNotifier extends Notifier<IncomingOrderAlertsState> {
+  @override
+  IncomingOrderAlertsState build() => const IncomingOrderAlertsState();
+
+  void push(Order order) {
+    final rest = state.unread.where((o) => o.id != order.id);
+    state = IncomingOrderAlertsState(
+      unread: [order, ...rest].take(30).toList(growable: false),
+      epoch: state.epoch + 1,
+    );
+  }
+
+  void dismiss(String orderId) {
+    state = IncomingOrderAlertsState(
+      unread: state.unread.where((o) => o.id != orderId).toList(growable: false),
+      epoch: state.epoch,
+    );
+  }
+
+  void clear() {
+    if (state.unread.isEmpty) return;
+    state = IncomingOrderAlertsState(unread: const [], epoch: state.epoch);
+  }
+}
+
+final incomingOrderAlertsProvider =
+    NotifierProvider<IncomingOrderAlertsNotifier, IncomingOrderAlertsState>(
+  IncomingOrderAlertsNotifier.new,
+);
 
 final ingredientsProvider = StreamProvider<List<Ingredient>>((ref) {
   return ref.watch(localDbProvider).watchIngredients();
@@ -258,10 +314,18 @@ class SyncController {
         _ref.read(floorPlanProvider.notifier).replace(floor);
       },
       onOrderCreated: (order) {
+        final localUserId = _ref.read(sessionProvider).userId;
+        // Skip alerts for orders this counter user just placed.
+        if (localUserId != null &&
+            localUserId.isNotEmpty &&
+            order.placedByUserId == localUserId) {
+          return;
+        }
+        _ref.read(incomingOrderAlertsProvider.notifier).push(order);
         unawaited(
           _orderAlert.onRemoteOrderCreated(
             order: order,
-            localUserId: _ref.read(sessionProvider).userId,
+            localUserId: localUserId,
           ),
         );
       },

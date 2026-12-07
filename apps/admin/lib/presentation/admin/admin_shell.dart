@@ -54,6 +54,30 @@ class _AdminShellState extends ConsumerState<AdminShell> {
 
   @override
   Widget build(BuildContext context) {
+    // When a module window covers the launcher toast, still surface a SnackBar.
+    ref.listen<IncomingOrderAlertsState>(incomingOrderAlertsProvider, (prev, next) {
+      if (_openModuleId == null) return;
+      if (next.epoch == (prev?.epoch ?? 0)) return;
+      final order = next.latest;
+      if (order == null) return;
+      final who = order.placedByName?.trim().isNotEmpty == true
+          ? order.placedByName!.trim()
+          : 'Waiter';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('New order ${order.displayId} from $who'),
+          action: SnackBarAction(
+            label: 'Orders',
+            onPressed: () {
+              ref.read(incomingOrderAlertsProvider.notifier).dismiss(order.id);
+              _open('orders');
+            },
+          ),
+          duration: const Duration(seconds: 6),
+        ),
+      );
+    });
+
     final module = _openModuleId == null ? null : moduleById(_openModuleId!);
     final size = MediaQuery.sizeOf(context);
     final compact = size.width < 1366;

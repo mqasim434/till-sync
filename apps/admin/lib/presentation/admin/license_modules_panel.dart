@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import 'package:tillsync_core/tillsync_core.dart';
 import 'package:tillsync_ui/tillsync_ui.dart';
@@ -95,6 +96,71 @@ class _LicenseModulesPanelState extends ConsumerState<LicenseModulesPanel> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Could not revoke: $e')),
+      );
+    }
+  }
+
+  Future<void> _pairHallDisplay() async {
+    try {
+      final created = await ref.read(apiClientProvider).createDisplayPairingCode();
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) {
+          return AlertDialog(
+            title: const Text('Pair hall display'),
+            content: SizedBox(
+              width: 360,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'On the TV enter this code, or scan the QR.',
+                    style: TextStyle(fontFamily: 'Inter', fontSize: 14),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    created.code,
+                    style: const TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 44,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 8,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  QrImageView(
+                    data: created.qrPayload,
+                    size: 200,
+                    backgroundColor: Colors.white,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Expires ${created.expiresAt}',
+                    style: const TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 12,
+                      color: AppColors.textMuted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Done'),
+              ),
+            ],
+          );
+        },
+      );
+      await _loadDevices();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not create pairing code: $e')),
       );
     }
   }
@@ -222,9 +288,21 @@ class _LicenseModulesPanelState extends ConsumerState<LicenseModulesPanel> {
             ],
           ),
         const SizedBox(height: 16),
-        Text(
-          'Devices',
-          style: TsText.label.copyWith(color: AppColors.textMuted),
+        Row(
+          children: [
+            Text(
+              'Devices',
+              style: TsText.label.copyWith(color: AppColors.textMuted),
+            ),
+            const Spacer(),
+            if (modules.any((m) => m.id == 'hall_display' && m.isActive) ||
+                license.modules.contains('hall_display'))
+              TextButton.icon(
+                onPressed: _pairHallDisplay,
+                icon: const Icon(Icons.tv, size: 18),
+                label: const Text('Pair hall display'),
+              ),
+          ],
         ),
         const SizedBox(height: 8),
         if (_loadingDevices)

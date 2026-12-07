@@ -31,6 +31,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   String _currency = 'PKR';
   ServiceChargeMode _serviceMode = ServiceChargeMode.manual;
   String _kitchenPrintMode = 'when_no_kds';
+  final _hallDisplayMinutes = TextEditingController(text: '10');
+  final _hallDisplayMessage = TextEditingController();
   HostSettings? _loaded;
   Uint8List? _bankQrBytes;
   bool _dirty = false;
@@ -53,6 +55,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _address.dispose();
     _tax.dispose();
     _servicePercent.dispose();
+    _hallDisplayMinutes.dispose();
+    _hallDisplayMessage.dispose();
     super.dispose();
   }
 
@@ -85,6 +89,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         _currency = _currencies.contains(settings.currency) ? settings.currency : 'PKR';
         _serviceMode = settings.serviceChargeMode;
         _kitchenPrintMode = settings.kitchenPrintMode;
+        _hallDisplayMinutes.text = '${settings.hallDisplayShowMinutes}';
+        _hallDisplayMessage.text = settings.hallDisplayMessage;
         final taxPercent = settings.taxBps / 100;
         _tax.text = taxPercent == taxPercent.roundToDouble()
             ? taxPercent.toStringAsFixed(0)
@@ -134,6 +140,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         'customer_printer': _selectedPrinter ?? '',
         'kitchen_printer': _selectedPrinter ?? '',
         'kitchen_print_mode': _kitchenPrintMode,
+        'hall_display_show_minutes':
+            int.tryParse(_hallDisplayMinutes.text.trim())?.clamp(1, 120) ?? 10,
+        'hall_display_message': _hallDisplayMessage.text.trim(),
       });
       ref.read(taxBpsProvider.notifier).state = taxBps;
       ref.read(currencyProvider.notifier).state = _currency;
@@ -621,6 +630,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               },
             ),
           ],
+          const SizedBox(height: 14),
+          _label('Hall display ready minutes'),
+          TextField(
+            controller: _hallDisplayMinutes,
+            keyboardType: TextInputType.number,
+            decoration: _fieldDecoration(hint: '10'),
+            onChanged: (_) => setState(() => _dirty = true),
+          ),
+          const SizedBox(height: 14),
+          _label('Hall display footer message'),
+          TextField(
+            controller: _hallDisplayMessage,
+            decoration: _fieldDecoration(hint: 'Please collect your order when ready'),
+            onChanged: (_) => setState(() => _dirty = true),
+          ),
           const SizedBox(height: 10),
           Row(
             children: [

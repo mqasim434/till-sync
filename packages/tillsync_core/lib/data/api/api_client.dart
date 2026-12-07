@@ -84,6 +84,14 @@ class ApiClient {
     _dio.options.headers.remove('x-user-role');
   }
 
+  void setDisplayToken(String? token) {
+    if (token == null || token.isEmpty) {
+      _dio.options.headers.remove('x-display-token');
+    } else {
+      _dio.options.headers['x-display-token'] = token;
+    }
+  }
+
   /// Sent on every REST call once the install has a persistent device id.
   void setDeviceHeaders({required String deviceId, required String app}) {
     _dio.options.headers['x-device-id'] = deviceId;
@@ -601,6 +609,53 @@ class ApiClient {
   Future<void> revokeDevice(String deviceId) async {
     try {
       await _dio.post<Map<String, dynamic>>('/api/devices/$deviceId/revoke');
+    } on DioException catch (e) {
+      throw apiExceptionFromDio(e);
+    }
+  }
+
+  Future<({String code, String expiresAt, String qrPayload})> createDisplayPairingCode() async {
+    try {
+      final res = await _dio.post<Map<String, dynamic>>('/api/display/pairing-codes');
+      final data = res.data ?? {};
+      return (
+        code: data['code'] as String? ?? '',
+        expiresAt: data['expires_at'] as String? ?? '',
+        qrPayload: data['qr_payload'] as String? ?? data['code'] as String? ?? '',
+      );
+    } on DioException catch (e) {
+      throw apiExceptionFromDio(e);
+    }
+  }
+
+  Future<String> pairHallDisplay({
+    required String code,
+    required String deviceId,
+    String? name,
+  }) async {
+    try {
+      final res = await _dio.post<Map<String, dynamic>>(
+        '/api/display/pair',
+        data: {
+          'code': code,
+          'device_id': deviceId,
+          if (name != null) 'name': name,
+        },
+      );
+      final token = res.data?['token'] as String?;
+      if (token == null || token.isEmpty) {
+        throw ApiException('Display pairing failed');
+      }
+      return token;
+    } on DioException catch (e) {
+      throw apiExceptionFromDio(e);
+    }
+  }
+
+  Future<DisplayQueue> fetchDisplayQueue() async {
+    try {
+      final res = await _dio.get<Map<String, dynamic>>('/api/display/queue');
+      return DisplayQueue.fromJson(res.data ?? {});
     } on DioException catch (e) {
       throw apiExceptionFromDio(e);
     }

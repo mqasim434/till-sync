@@ -10,3 +10,4 @@ workspace:
   - apps/admin
   - apps/waiter
   - apps/kitchen
+  - apps/hall_display

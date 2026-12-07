@@ -454,13 +454,6 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                     onPick: () async {
                       final picked = await _pickImage();
                       if (picked == null) return;
-                      if (picked == '__error__') {
-                        if (!context.mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Image must be under 800 KB')),
-                        );
-                        return;
-                      }
                       setLocal(() => imageUrl = picked);
                     },
                     onClear: imageUrl == null ? null : () => setLocal(() => imageUrl = null),
@@ -649,7 +642,6 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
     final file = result.files.first;
     final bytes = file.bytes;
     if (bytes == null) return null;
-    if (bytes.length > 800 * 1024) return '__error__';
     final mime = switch (file.extension?.toLowerCase()) {
       'png' => 'image/png',
       'gif' => 'image/gif',

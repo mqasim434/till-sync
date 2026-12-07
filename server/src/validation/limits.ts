@@ -20,7 +20,8 @@ export const Limits = {
   categoryName: 40,
   hallName: 60,
   diningTableName: 40,
-  imageUrl: 2000,
+  /** Data-URL (base64) product images; keep large enough for multi‑MB photos. */
+  imageUrl: 15_000_000,
   ingredientName: 80,
   inventoryNote: 200,
   staffName: 80,

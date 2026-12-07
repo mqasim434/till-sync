@@ -285,3 +285,25 @@ class TsSize {
   static const sideNavMin = 190.0;
   static const sideNavMax = 220.0;
 }
+
+/// Shared layout breakpoints (logical pixels).
+class TsBreak {
+  TsBreak._();
+
+  /// Phone vs tablet via [MediaQueryData.shortestSide].
+  static const phone = 600.0;
+
+  /// Comfortable orders master–detail (list + detail side by side).
+  static const masterDetail = 800.0;
+
+  /// Waiter menu product grid: 2 → 3 columns.
+  static const menuGrid = 900.0;
+}
+
+/// True for phone-class devices in any orientation.
+bool isPhoneLayout(BuildContext context) =>
+    MediaQuery.sizeOf(context).shortestSide < TsBreak.phone;
+
+/// Wide enough for orders list + detail panes without squeeze.
+bool isComfortableMasterDetail(BuildContext context) =>
+    MediaQuery.sizeOf(context).width >= TsBreak.masterDetail;

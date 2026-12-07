@@ -602,6 +602,8 @@ class HostSettings {
     this.serviceChargeBps = 0,
     this.kitchenPrintMode = 'when_no_kds',
     this.kitchenAlertMinutes = 10,
+    this.hallDisplayShowMinutes = 10,
+    this.hallDisplayMessage = 'Please collect your order when ready',
     this.hasBankQr = false,
     required this.lanIp,
     required this.port,
@@ -622,6 +624,8 @@ class HostSettings {
   /// always | when_no_kds | never
   final String kitchenPrintMode;
   final int kitchenAlertMinutes;
+  final int hallDisplayShowMinutes;
+  final String hallDisplayMessage;
   final bool hasBankQr;
   final String lanIp;
   final int port;
@@ -647,6 +651,10 @@ class HostSettings {
           ? mode
           : 'when_no_kds',
       kitchenAlertMinutes: (json['kitchen_alert_minutes'] as num?)?.toInt() ?? 10,
+      hallDisplayShowMinutes:
+          (json['hall_display_show_minutes'] as num?)?.toInt() ?? 10,
+      hallDisplayMessage: json['hall_display_message'] as String? ??
+          'Please collect your order when ready',
       hasBankQr: json['has_bank_qr'] as bool? ?? false,
       lanIp: network['lan_ip'] as String? ?? '',
       port: (network['port'] as num?)?.toInt() ?? 3000,
@@ -668,6 +676,8 @@ class HostSettings {
     int? serviceChargeBps,
     String? kitchenPrintMode,
     int? kitchenAlertMinutes,
+    int? hallDisplayShowMinutes,
+    String? hallDisplayMessage,
     bool? hasBankQr,
     String? lanIp,
     int? port,
@@ -687,6 +697,8 @@ class HostSettings {
       serviceChargeBps: serviceChargeBps ?? this.serviceChargeBps,
       kitchenPrintMode: kitchenPrintMode ?? this.kitchenPrintMode,
       kitchenAlertMinutes: kitchenAlertMinutes ?? this.kitchenAlertMinutes,
+      hallDisplayShowMinutes: hallDisplayShowMinutes ?? this.hallDisplayShowMinutes,
+      hallDisplayMessage: hallDisplayMessage ?? this.hallDisplayMessage,
       hasBankQr: hasBankQr ?? this.hasBankQr,
       lanIp: lanIp ?? this.lanIp,
       port: port ?? this.port,
@@ -767,6 +779,7 @@ class DeviceSession {
     this.hostBaseUrl,
     this.hostId,
     this.allowedModules,
+    this.displayToken,
   });
 
   final String? userId;
@@ -779,10 +792,15 @@ class DeviceSession {
   /// Null = all licensed modules (role default).
   final List<String>? allowedModules;
 
+  /// Long-lived token for hall display devices (no PIN login).
+  final String? displayToken;
+
   bool get isPaired =>
       (hostBaseUrl != null && hostBaseUrl!.isNotEmpty) ||
       (hostId != null && hostId!.isNotEmpty);
   bool get isLoggedIn => userId != null && role != null;
+  bool get isDisplayPaired =>
+      displayToken != null && displayToken!.isNotEmpty;
 
   DeviceSession copyWith({
     String? userId,
@@ -791,9 +809,11 @@ class DeviceSession {
     String? hostBaseUrl,
     String? hostId,
     List<String>? allowedModules,
+    String? displayToken,
     bool clearUser = false,
     bool clearHost = false,
     bool clearAllowedModules = false,
+    bool clearDisplayToken = false,
   }) {
     return DeviceSession(
       userId: clearUser ? null : (userId ?? this.userId),
@@ -804,6 +824,62 @@ class DeviceSession {
       allowedModules: clearUser || clearAllowedModules
           ? null
           : (allowedModules ?? this.allowedModules),
+      displayToken: clearHost || clearDisplayToken
+          ? null
+          : (displayToken ?? this.displayToken),
+    );
+  }
+}
+
+class DisplayQueueItem {
+  const DisplayQueueItem({
+    required this.displayNo,
+    required this.orderType,
+    this.readyAt,
+  });
+
+  final int displayNo;
+  final String orderType;
+  final String? readyAt;
+
+  factory DisplayQueueItem.fromJson(Map<String, dynamic> json) {
+    return DisplayQueueItem(
+      displayNo: (json['display_no'] as num).toInt(),
+      orderType: json['order_type'] as String? ?? 'dine_in',
+      readyAt: json['ready_at'] as String?,
+    );
+  }
+}
+
+class DisplayQueue {
+  const DisplayQueue({
+    required this.restaurantName,
+    required this.message,
+    required this.showMinutes,
+    this.preparing = const [],
+    this.ready = const [],
+  });
+
+  final String restaurantName;
+  final String message;
+  final int showMinutes;
+  final List<DisplayQueueItem> preparing;
+  final List<DisplayQueueItem> ready;
+
+  factory DisplayQueue.fromJson(Map<String, dynamic> json) {
+    List<DisplayQueueItem> parse(String key) {
+      final list = json[key] as List<dynamic>? ?? [];
+      return list
+          .map((e) => DisplayQueueItem.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+    }
+
+    return DisplayQueue(
+      restaurantName: json['restaurant_name'] as String? ?? 'TillSync',
+      message: json['message'] as String? ?? '',
+      showMinutes: (json['show_minutes'] as num?)?.toInt() ?? 10,
+      preparing: parse('preparing'),
+      ready: parse('ready'),
     );
   }
 }

@@ -283,6 +283,10 @@ export interface HostSettings {
   kitchen_print_mode: KitchenPrintMode;
   /** Minutes before a kitchen ticket header turns red. */
   kitchen_alert_minutes: number;
+  /** How long a ready order stays on the hall display (minutes). */
+  hall_display_show_minutes: number;
+  /** Footer message on the hall display. */
+  hall_display_message: string;
   has_bank_qr?: boolean;
 }
 

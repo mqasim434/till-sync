@@ -12,26 +12,8 @@ class TillSyncWaiterApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    ref.watch(syncControllerProvider);
-    final session = ref.watch(sessionProvider);
-    final license = ref.watch(licenseProvider);
-    final modules = ref.watch(modulesProvider);
-    final waiterOk = modules.any((m) => m.id == 'waiter' && m.isActive) ||
-        license.modules.contains('waiter');
-
-    Widget home;
-    if (!session.isPaired) {
-      home = const HostSetupScreen();
-    } else if (!waiterOk) {
-      home = const WaiterLicenseGate();
-    } else if (!session.isLoggedIn) {
-      home = const LoginScreen();
-    } else if (session.role == UserRole.admin) {
-      home = const AdminOnTabletScreen();
-    } else {
-      home = const WaiterShell();
-    }
-
+    // Keep MaterialApp stable across login/logout so popup routes can finish
+    // disposing without hitting a deactivated ancestor.
     return MaterialApp(
       title: 'TillSync Waiter',
       debugShowCheckedModeBanner: false,
@@ -54,7 +36,35 @@ class TillSyncWaiterApp extends ConsumerWidget {
         };
         return child ?? const SizedBox.shrink();
       },
-      home: home,
+      home: const _WaiterAuthGate(),
     );
+  }
+}
+
+class _WaiterAuthGate extends ConsumerWidget {
+  const _WaiterAuthGate();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(syncControllerProvider);
+    final session = ref.watch(sessionProvider);
+    final license = ref.watch(licenseProvider);
+    final modules = ref.watch(modulesProvider);
+    final waiterOk = modules.any((m) => m.id == 'waiter' && m.isActive) ||
+        license.modules.contains('waiter');
+
+    if (!session.isPaired) {
+      return const HostSetupScreen();
+    }
+    if (!waiterOk) {
+      return const WaiterLicenseGate();
+    }
+    if (!session.isLoggedIn) {
+      return const LoginScreen();
+    }
+    if (session.role == UserRole.admin) {
+      return const AdminOnTabletScreen();
+    }
+    return const WaiterShell();
   }
 }

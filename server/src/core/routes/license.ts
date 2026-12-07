@@ -7,6 +7,7 @@ import {
 } from '../license/licenseService';
 import { requireAdmin } from '../middleware/auth';
 import { HttpError } from '../middleware/errorHandler';
+import { revokeDisplayForDevice } from '../../modules/hall_display/service';
 
 export const licenseRoutes: FastifyPluginAsync = async (app) => {
   app.get('/api/license', async (_request, reply) => {
@@ -57,6 +58,7 @@ export const licenseRoutes: FastifyPluginAsync = async (app) => {
     const { id } = request.params as { id: string };
     const ok = devices.revoke(id);
     if (!ok) throw new HttpError(404, 'Device not found');
+    revokeDisplayForDevice(id);
     return reply.send({ ok: true });
   });
 };

@@ -102,7 +102,7 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
     }).toList()
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
-    final wide = MediaQuery.sizeOf(context).width >= 600;
+    final wide = isComfortableMasterDetail(context);
     if (wide && _selectedId == null && today.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || _selectedId != null) return;
@@ -211,10 +211,12 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
 
     if (!wide) return list;
 
+    final listWidth = (MediaQuery.sizeOf(context).width * 0.42).clamp(300.0, 420.0);
+
     return Row(
       children: [
         SizedBox(
-          width: 420,
+          width: listWidth,
           child: DecoratedBox(
             decoration: const BoxDecoration(
               border: Border(right: BorderSide(color: AppColors.border)),
@@ -312,11 +314,26 @@ class _OrderCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  StatusBadge(kind: kind, label: badgeLabel),
-                  if (order.kitchenStatus == KitchenStatus.ready) ...[
-                    const SizedBox(width: 6),
-                    const StatusBadge(kind: StatusBadgeKind.kitchenReady),
-                  ],
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        reverse: true,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            StatusBadge(kind: kind, label: badgeLabel),
+                            if (order.kitchenStatus == KitchenStatus.ready) ...[
+                              const SizedBox(width: 6),
+                              const StatusBadge(kind: StatusBadgeKind.kitchenReady),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                 ],
               ),
               const SizedBox(height: 6),
@@ -464,17 +481,19 @@ class _WaiterOrderDetailPane extends ConsumerWidget {
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: const Color(0xFF1E5A3E).withValues(alpha: 0.25)),
             ),
-            child: Row(
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 10,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              alignment: WrapAlignment.spaceBetween,
               children: [
-                const Expanded(
-                  child: Text(
-                    'Ready to serve',
-                    style: TextStyle(
-                      fontFamily: 'Inter',
-                      fontWeight: FontWeight.w700,
-                      fontSize: 16,
-                      color: Color(0xFF1E5A3E),
-                    ),
+                const Text(
+                  'Ready to serve',
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    fontWeight: FontWeight.w700,
+                    fontSize: 16,
+                    color: Color(0xFF1E5A3E),
                   ),
                 ),
                 FilledButton(
@@ -503,7 +522,10 @@ class _WaiterOrderDetailPane extends ConsumerWidget {
           const SizedBox(height: 14),
         ],
         if (!phone)
-          Row(
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(
                 order.displayId,
@@ -513,16 +535,11 @@ class _WaiterOrderDetailPane extends ConsumerWidget {
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              const SizedBox(width: 12),
               StatusBadge(
                 kind: kind,
                 label: kind == StatusBadgeKind.unpaid ? 'Billed' : null,
               ),
-              if (kitchenBadge != null) ...[
-                const SizedBox(width: 8),
-                StatusBadge(kind: kitchenBadge),
-              ],
-              const Spacer(),
+              if (kitchenBadge != null) StatusBadge(kind: kitchenBadge),
               Text(
                 headerMeta,
                 style: const TextStyle(
@@ -545,16 +562,30 @@ class _WaiterOrderDetailPane extends ConsumerWidget {
         ],
         if (!phone) const SizedBox(height: 18),
         if (!phone)
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: _ItemsCard(order: order, currency: currency, itemsTotal: itemsTotal)),
-              const SizedBox(width: 20),
-              SizedBox(
-                width: 260,
-                child: _ProgressCard(order: order, time: time),
-              ),
-            ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final stack = constraints.maxWidth < 560;
+              final items = _ItemsCard(order: order, currency: currency, itemsTotal: itemsTotal);
+              final progress = _ProgressCard(order: order, time: time);
+              if (stack) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    items,
+                    const SizedBox(height: 12),
+                    progress,
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: items),
+                  const SizedBox(width: 20),
+                  SizedBox(width: 260, child: progress),
+                ],
+              );
+            },
           )
         else ...[
           _ItemsCard(order: order, currency: currency, itemsTotal: itemsTotal),

@@ -45,6 +45,7 @@ import {
 } from './connection';
 export { db, getDbPath, withTransaction } from './connection';
 import { migrateExpensesDb } from '../../modules/expenses/db';
+import { migrateHallDisplayDb } from '../../modules/hall_display/db';
 import { migrateInventoryDb } from '../../modules/inventory/db';
 import { migrateKitchenDb } from '../../modules/kitchen/db';
 import { migrateStaffDb } from '../../modules/staff/db';
@@ -318,6 +319,8 @@ function seedSettings(): void {
   insert.run('service_charge_bps', '0');
   insert.run('kitchen_print_mode', 'when_no_kds');
   insert.run('kitchen_alert_minutes', '10');
+  insert.run('hall_display_show_minutes', '10');
+  insert.run('hall_display_message', 'Please collect your order when ready');
   db.prepare(`UPDATE settings SET value = '0' WHERE key = 'tax_bps' AND value = '800'`).run();
   // Retire old venue branding defaults.
   db.prepare(
@@ -381,6 +384,7 @@ function runModuleMigrations(): void {
   migrateStaffDb(db);
   migrateExpensesDb(db);
   migrateKitchenDb(db);
+  migrateHallDisplayDb(db);
 }
 
 try {
@@ -842,6 +846,12 @@ export const settings = {
       service_charge_bps: Number(map.service_charge_bps ?? 0),
       kitchen_print_mode: parseKitchenPrintMode(map.kitchen_print_mode),
       kitchen_alert_minutes: Math.max(1, Number(map.kitchen_alert_minutes ?? 10) || 10),
+      hall_display_show_minutes: Math.max(
+        1,
+        Number(map.hall_display_show_minutes ?? 10) || 10,
+      ),
+      hall_display_message:
+        map.hall_display_message ?? 'Please collect your order when ready',
     };
   },
 
@@ -873,6 +883,8 @@ export const settings = {
     upsertSetting('service_charge_bps', String(next.service_charge_bps));
     upsertSetting('kitchen_print_mode', next.kitchen_print_mode);
     upsertSetting('kitchen_alert_minutes', String(next.kitchen_alert_minutes));
+    upsertSetting('hall_display_show_minutes', String(next.hall_display_show_minutes));
+    upsertSetting('hall_display_message', next.hall_display_message);
     return next;
   },
 };

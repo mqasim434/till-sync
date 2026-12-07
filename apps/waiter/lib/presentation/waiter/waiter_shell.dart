@@ -23,11 +23,19 @@ class _WaiterShellState extends ConsumerState<WaiterShell> {
     return (parts[0].substring(0, 1) + parts[1].substring(0, 1)).toUpperCase();
   }
 
+  /// Let popup routes finish closing before tearing down the logged-in tree.
+  void _signOut() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.read(sessionProvider.notifier).logout();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final name = ref.watch(sessionProvider).name ?? 'Waiter';
     final titles = ["Menu", "Today's orders"];
-    final wide = MediaQuery.sizeOf(context).width >= 600;
+    final wide = !isPhoneLayout(context);
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -73,7 +81,7 @@ class _WaiterShellState extends ConsumerState<WaiterShell> {
                     ),
                     const SizedBox(width: 10),
                     OutlinedButton(
-                      onPressed: () => ref.read(sessionProvider.notifier).logout(),
+                      onPressed: () => _signOut(),
                       style: OutlinedButton.styleFrom(
                         minimumSize: const Size(0, 40),
                         padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -91,7 +99,7 @@ class _WaiterShellState extends ConsumerState<WaiterShell> {
                     PopupMenuButton<String>(
                       tooltip: 'Account: $name',
                       onSelected: (v) {
-                        if (v == 'logout') ref.read(sessionProvider.notifier).logout();
+                        if (v == 'logout') _signOut();
                       },
                       itemBuilder: (_) => [
                         PopupMenuItem(value: 'name', enabled: false, child: Text(name)),

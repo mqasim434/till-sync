@@ -67,12 +67,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       final all = await ref.read(localDbProvider).listUsers();
       final filtered = all.where((u) {
         if (!u.active) return false;
-        if (isKitchenApp) {
-          return u.role == UserRole.kitchen || u.role == UserRole.admin;
-        }
-        if (isWaiterApp) {
-          return u.role == UserRole.waiter || u.role == UserRole.admin;
-        }
+        // Each app binary only offers its own role on the lock screen.
+        if (isKitchenApp) return u.role == UserRole.kitchen;
+        if (isWaiterApp) return u.role == UserRole.waiter;
+        if (isAdminApp) return u.role == UserRole.admin;
         return roleAllowedOnDevice(
           isWaiterDevice: isWaiterDevice,
           isAdmin: u.role == UserRole.admin,
@@ -83,6 +81,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         _staff = filtered;
         if (_selectedUserId == null && filtered.isNotEmpty) {
           _selectUser(filtered.first);
+        } else if (_selectedUserId != null &&
+            filtered.every((u) => u.id != _selectedUserId)) {
+          if (filtered.isNotEmpty) {
+            _selectUser(filtered.first);
+          } else {
+            _selectedUserId = null;
+            _name.clear();
+          }
         }
       });
     } catch (_) {}
@@ -103,6 +109,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     required UserRole role,
     List<String>? allowedModules,
   }) async {
+    if (isWaiterApp && role != UserRole.waiter) {
+      throw _RoleNotAllowedOnDevice(isAdmin: role == UserRole.admin);
+    }
+    if (isKitchenApp && role != UserRole.kitchen) {
+      throw _RoleNotAllowedOnDevice(isAdmin: role == UserRole.admin);
+    }
+    if (isAdminApp && role != UserRole.admin) {
+      throw _RoleNotAllowedOnDevice(isAdmin: false);
+    }
     if (!roleAllowedOnDevice(
       isWaiterDevice: isWaiterDevice,
       isAdmin: role == UserRole.admin,
@@ -120,7 +135,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   Future<void> _submit() async {
     if (_busy) return;
     if (_name.text.trim().isEmpty) {
-      setState(() => _error = isWaiterApp ? 'Enter your waiter name.' : 'Enter your admin name.');
+      setState(() => _error = 'Enter your ${_appRoleLabel.toLowerCase()} name.');
       return;
     }
     if (!isValidPin(_pin)) {
@@ -229,6 +244,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
   }
 
+  String get _appRoleLabel {
+    if (isWaiterApp) return 'Waiter';
+    if (isKitchenApp) return 'Kitchen';
+    return 'Admin';
+  }
+
+  String get _appDeviceLabel {
+    if (isWaiterApp) return isPhoneLayout(context) ? 'Waiter phone' : 'Waiter tablet';
+    if (isKitchenApp) return 'Kitchen display';
+    return 'Counter PC';
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(sessionProvider);
@@ -237,7 +264,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final now = DateTime.now();
     final clock = DateFormat('H:mm').format(now);
     final dateLabel = DateFormat('EEEE, d MMMM').format(now);
-    final selectedName = _name.text.trim().isEmpty ? 'staff' : _name.text.trim();
+    final selectedName = _name.text.trim().isEmpty ? _appRoleLabel.toLowerCase() : _name.text.trim();
+    final phone = isPhoneLayout(context);
+    final topPadH = phone ? 16.0 : 32.0;
+    final topPadV = phone ? 12.0 : 20.0;
 
     return Scaffold(
       body: TillWallpaper(
@@ -245,7 +275,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 20),
+                padding: EdgeInsets.symmetric(horizontal: topPadH, vertical: topPadV),
                 child: Row(
                   children: [
                     Container(
@@ -264,32 +294,52 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     const SizedBox(width: 10),
                     Text('TillSync', style: TsText.h3.copyWith(color: Colors.white, fontSize: 16)),
                     const Spacer(),
-                    _TopPill(label: 'Host online · $hostLabel', onTap: () {
-                      ref.read(sessionProvider.notifier).clearHost();
-                    }),
-                    const SizedBox(width: 10),
-                    const _TopPill(label: 'Printer ready'),
+                    Flexible(
+                      child: _TopPill(
+                        label: phone ? hostLabel : 'Host online · $hostLabel',
+                        onTap: () {
+                          ref.read(sessionProvider.notifier).clearHost();
+                        },
+                      ),
+                    ),
+                    if (isAdminApp) ...[
+                      const SizedBox(width: 10),
+                      const _TopPill(label: 'Printer ready'),
+                    ],
                   ],
                 ),
               ),
               Expanded(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  padding: EdgeInsets.symmetric(horizontal: phone ? 16 : 24),
                   child: Column(
                     children: [
-                      const SizedBox(height: 24),
-                      Text(clock, style: TsText.clock),
+                      SizedBox(height: phone ? 12 : 24),
+                      Text(
+                        clock,
+                        style: phone
+                            ? TsText.clock.copyWith(fontSize: 64)
+                            : TsText.clock,
+                      ),
                       const SizedBox(height: 10),
                       Text(
                         dateLabel,
-                        style: TsText.body.copyWith(fontSize: 18, color: TsColors.glassText2),
+                        style: TsText.body.copyWith(
+                          fontSize: phone ? 15 : 18,
+                          color: TsColors.glassText2,
+                        ),
                       ),
-                      const SizedBox(height: 40),
+                      SizedBox(height: phone ? 12 : 16),
+                      Text(
+                        '$_appRoleLabel sign-in',
+                        style: TsText.h2.copyWith(color: Colors.white, fontSize: phone ? 18 : 20),
+                      ),
+                      SizedBox(height: phone ? 20 : 28),
                       GlassPanel(
-                        borderRadius: BorderRadius.circular(28),
-                        padding: const EdgeInsets.all(28),
+                        borderRadius: BorderRadius.circular(phone ? 22 : 28),
+                        padding: EdgeInsets.all(phone ? 20 : 28),
                         child: SizedBox(
-                          width: 380,
+                          width: phone ? double.infinity : 380,
                           child: Column(
                             children: [
                               if (_staff.isNotEmpty)
@@ -315,7 +365,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                   style: TsText.body.copyWith(color: Colors.white),
                                   cursorColor: TsColors.accent,
                                   decoration: InputDecoration(
-                                    hintText: isWaiterApp ? 'Waiter name' : 'Admin name',
+                                    hintText: '$_appRoleLabel name',
                                     hintStyle: TsText.body.copyWith(color: TsColors.glassText2),
                                     counterText: '',
                                     filled: true,
@@ -365,7 +415,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ),
                       const SizedBox(height: 28),
                       Text(
-                        '$venue · ${isWaiterApp ? 'Waiter tablet' : 'Counter PC'}',
+                        '$venue · $_appDeviceLabel',
                         style: TsText.caption.copyWith(color: TsColors.glassText2),
                       ),
                       const SizedBox(height: 24),
@@ -578,7 +628,15 @@ class _RoleNotAllowedOnDevice implements Exception {
 
   final bool isAdmin;
 
-  String get message => isAdmin
-      ? 'Admin can only sign in on the counter PC. Use a waiter account on this device.'
-      : 'Waiters can only sign in on phone or tablet. Use an admin account on this PC.';
+  String get message {
+    if (isWaiterApp) {
+      return 'Use a waiter account on this app. Admin signs in on the counter PC.';
+    }
+    if (isKitchenApp) {
+      return 'Use a kitchen account on this app.';
+    }
+    return isAdmin
+        ? 'Admin can only sign in on the counter PC. Use a waiter account on this device.'
+        : 'Waiters can only sign in on phone or tablet. Use an admin account on this PC.';
+  }
 }

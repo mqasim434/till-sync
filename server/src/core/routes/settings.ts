@@ -28,6 +28,8 @@ export const settingsPatchBody = z.object({
   service_charge_bps: z.number().int().min(0).max(10000).optional(),
   kitchen_print_mode: z.enum(['always', 'when_no_kds', 'never']).optional(),
   kitchen_alert_minutes: z.number().int().min(1).max(120).optional(),
+  hall_display_show_minutes: z.number().int().min(1).max(120).optional(),
+  hall_display_message: z.string().max(200).optional(),
 });
 
 const bankQrBody = z.object({
