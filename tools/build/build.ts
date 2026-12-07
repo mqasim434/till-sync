@@ -21,6 +21,7 @@ import {
   repoRoot,
   rmrf,
   run,
+  runFlutter,
   zipDirectory,
 } from './fs_utils';
 import { ensureWindowsNodeBundle } from './node_bundle';
@@ -280,15 +281,9 @@ async function main(): Promise<void> {
         await prepareHostBundle(hostStaging, version, license, licenseRaw);
 
         console.log('Building apps/admin (Windows)…');
-        run(
-          'flutter',
-          [
-            'build',
-            'windows',
-            '--release',
-            ...dartDefines(version, brandName),
-          ],
-          { cwd: path.join(root, 'apps/admin'), shell: true },
+        runFlutter(
+          ['build', 'windows', '--release', ...dartDefines(version, brandName)],
+          { cwd: path.join(root, 'apps/admin') },
         );
 
         const releaseDir = path.join(
@@ -347,10 +342,9 @@ async function main(): Promise<void> {
       try {
         writeAndroidBrand(appDir, brandName, app.label, args.brandIcon);
         console.log(`Building ${app.id} APK…`);
-        run(
-          'flutter',
+        runFlutter(
           ['build', 'apk', '--release', ...dartDefines(version, brandName)],
-          { cwd: appDir, shell: true },
+          { cwd: appDir },
         );
         const apkSrc = path.join(appDir, 'build/app/outputs/flutter-apk/app-release.apk');
         if (!fs.existsSync(apkSrc)) throw new Error(`APK missing: ${apkSrc}`);

@@ -45,21 +45,39 @@ export function readVersion(root = repoRoot(), override?: string): string {
   return line;
 }
 
+/** Quote one argv so spaces survive when spawn runs through a shell. */
+function quoteForShell(arg: string): string {
+  if (process.platform === 'win32') {
+    if (!/[\s"]/.test(arg)) return arg;
+    return `"${arg.replace(/"/g, '""')}"`;
+  }
+  if (!/[^A-Za-z0-9_./:=+,@%-]/.test(arg)) return arg;
+  return `'${arg.replace(/'/g, `'\\''`)}'`;
+}
+
 export function run(
   command: string,
   args: string[],
   opts: { cwd?: string; env?: NodeJS.ProcessEnv; shell?: boolean } = {},
 ): void {
-  console.log(`$ ${command} ${args.join(' ')}`);
-  const result = spawnSync(command, args, {
+  const useShell = opts.shell ?? false;
+  const finalArgs = useShell ? args.map(quoteForShell) : args;
+  console.log(`$ ${command} ${finalArgs.join(' ')}`);
+  const result = spawnSync(command, finalArgs, {
     cwd: opts.cwd ?? repoRoot(),
     env: opts.env ?? process.env,
     stdio: 'inherit',
-    shell: opts.shell ?? false,
+    shell: useShell,
   });
   if (result.status !== 0) {
     throw new Error(`${command} exited with ${result.status}`);
   }
+}
+
+/** Run Flutter without a shell so --dart-define values with spaces stay one argv. */
+export function runFlutter(args: string[], opts: { cwd?: string; env?: NodeJS.ProcessEnv } = {}): void {
+  const cmd = process.platform === 'win32' ? 'flutter.bat' : 'flutter';
+  run(cmd, args, { ...opts, shell: false });
 }
 
 export function zipDirectory(sourceDir: string, zipPath: string): void {
