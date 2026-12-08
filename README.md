@@ -36,7 +36,7 @@ npm run build
 npm run dev          # or: npm start
 ```
 
-Default admin: **Admin** / **1234**. Port `3000`. Development unlocks modules via `TILLSYNC_MODULES` (see `server/test/setup.ts`).
+First-run admin: user **Admin**. PIN is `ADMIN_PIN` if set; otherwise **1234** in development, or a random 6-digit PIN in production (logged once on first boot — change it under Users). Port `3000`. Development unlocks modules via `TILLSYNC_MODULES` (see `server/test/setup.ts`).
 
 Optional demo data:
 

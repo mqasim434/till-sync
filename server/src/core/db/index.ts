@@ -338,10 +338,23 @@ function seedSettings(): void {
   ).run();
 }
 
+function resolveBootstrapAdminPin(): string {
+  if (process.env.ADMIN_PIN && process.env.ADMIN_PIN.trim()) {
+    return process.env.ADMIN_PIN.trim();
+  }
+  // Production installs get a one-time random PIN (logged once on first boot).
+  // Local/dev keeps the documented default for a predictable first login.
+  if (process.env.NODE_ENV === 'production') {
+    return String(Math.floor(100000 + Math.random() * 900000));
+  }
+  return '1234';
+}
+
+/** Creates the first Admin user when the users table is empty. Never resets an existing PIN. */
 export function seedAdminIfEmpty(): string | null {
-  const pin = process.env.ADMIN_PIN ?? '1234';
   const count = db.prepare('SELECT COUNT(*) as c FROM users').get() as { c: number };
   if (count.c === 0) {
+    const pin = resolveBootstrapAdminPin();
     const now = new Date().toISOString();
     db.prepare(`
       INSERT INTO users (id, name, pin_hash, role, active, allowed_modules, created_at, updated_at)
@@ -359,20 +372,12 @@ export function seedAdminIfEmpty(): string | null {
     return pin;
   }
 
+  // Legacy installs may lack the flag — mark ready without touching credentials.
   const ready = db.prepare(`SELECT value FROM settings WHERE key = 'default_admin_ready'`).get() as
     | { value: string }
     | undefined;
   if (!ready) {
-    const admin = db.prepare(`SELECT id FROM users WHERE lower(name) = 'admin'`).get() as { id: string } | undefined;
-    if (admin) {
-      db.prepare(`UPDATE users SET pin_hash = ?, updated_at = ? WHERE id = ?`).run(
-        bcrypt.hashSync(pin, 10),
-        new Date().toISOString(),
-        admin.id,
-      );
-    }
     db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('default_admin_ready', '1')`).run();
-    return pin;
   }
 
   return null;

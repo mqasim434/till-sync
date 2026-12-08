@@ -25,20 +25,7 @@ Future<void> main() async {
 
   if (!kIsWeb && Platform.isWindows) {
     try {
-      await windowManager.ensureInitialized();
-      const options = WindowOptions(
-        fullScreen: true,
-        titleBarStyle: TitleBarStyle.hidden,
-        backgroundColor: Colors.transparent,
-        skipTaskbar: false,
-      );
-      await windowManager.waitUntilReadyToShow(options, () async {
-        await windowManager.setTitle(kBrandName);
-        await windowManager.setTitleBarStyle(TitleBarStyle.hidden);
-        await windowManager.setFullScreen(true);
-        await windowManager.show();
-        await windowManager.focus();
-      });
+      await _configureDesktopWindow();
     } catch (e, st) {
       // Native plugins only load after a full stop/rebuild — don't block app start.
       debugPrint(
@@ -68,6 +55,34 @@ Future<void> main() async {
       child: const TillSyncApp(),
     ),
   );
+}
+
+/// Desktop chrome. Uses [WindowManager.waitUntilReadyToShow] so native window
+/// APIs are not called before the HWND is ready (calling early can crash).
+///
+/// That helper unmaximizes first; we pass a large [WindowOptions.size] so the
+/// restore size stays desktop-like, then maximize again in the callback.
+Future<void> _configureDesktopWindow() async {
+  await windowManager.ensureInitialized();
+
+  const options = WindowOptions(
+    size: Size(1920, 1080),
+    minimumSize: Size(1280, 720),
+    center: true,
+    fullScreen: false,
+    titleBarStyle: TitleBarStyle.hidden,
+    backgroundColor: Colors.transparent,
+    skipTaskbar: false,
+    title: kBrandName,
+  );
+
+  await windowManager.waitUntilReadyToShow(options, () async {
+    await windowManager.setTitleBarStyle(TitleBarStyle.hidden);
+    await windowManager.setFullScreen(false);
+    await windowManager.maximize();
+    await windowManager.show();
+    await windowManager.focus();
+  });
 }
 
 Future<void> _bootstrapHost(HostProcessService host, AppPrefs prefs) async {

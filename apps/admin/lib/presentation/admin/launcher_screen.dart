@@ -27,7 +27,7 @@ class LauncherScreen extends ConsumerStatefulWidget {
 
 class _LauncherScreenState extends ConsumerState<LauncherScreen> {
   String _restaurant = 'TillSync';
-  bool _isFullScreen = true;
+  bool _isMaximised = true;
   Order? _toastOrder;
   Timer? _toastTimer;
   final _notifKey = GlobalKey();
@@ -37,7 +37,7 @@ class _LauncherScreenState extends ConsumerState<LauncherScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadRestaurant();
-      _syncFullScreenFlag();
+      _syncMaximisedFlag();
     });
   }
 
@@ -138,11 +138,11 @@ class _LauncherScreenState extends ConsumerState<LauncherScreen> {
     }
   }
 
-  Future<void> _syncFullScreenFlag() async {
+  Future<void> _syncMaximisedFlag() async {
     if (kIsWeb || !Platform.isWindows) return;
     try {
-      final full = await windowManager.isFullScreen();
-      if (mounted) setState(() => _isFullScreen = full);
+      final maximised = await windowManager.isMaximized();
+      if (mounted) setState(() => _isMaximised = maximised);
     } catch (_) {}
   }
 
@@ -332,23 +332,25 @@ class _LauncherScreenState extends ConsumerState<LauncherScreen> {
                   ),
                 ),
               ],
-              isMaximised: _isFullScreen,
+              isMaximised: _isMaximised,
               onMinimise: () async {
                 if (kIsWeb || !Platform.isWindows) return;
                 try {
-                  if (await windowManager.isFullScreen()) {
-                    await windowManager.setFullScreen(false);
-                    if (mounted) setState(() => _isFullScreen = false);
-                  }
+                  // Do not unmaximize/fullscreen-exit first — that flashes a
+                  // restored window before the taskbar minimize.
                   await windowManager.minimize();
                 } catch (_) {}
               },
               onMaximise: () async {
                 if (kIsWeb || !Platform.isWindows) return;
                 try {
-                  final full = await windowManager.isFullScreen();
-                  await windowManager.setFullScreen(!full);
-                  if (mounted) setState(() => _isFullScreen = !full);
+                  if (await windowManager.isMaximized()) {
+                    await windowManager.unmaximize();
+                    if (mounted) setState(() => _isMaximised = false);
+                  } else {
+                    await windowManager.maximize();
+                    if (mounted) setState(() => _isMaximised = true);
+                  }
                 } catch (_) {}
               },
               onExit: () async {

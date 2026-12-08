@@ -17,3 +17,4 @@ export 'till_menu_bar.dart';
 export 'till_text_field.dart';
 export 'till_chip.dart';
 export 'till_wallpaper.dart';
+export 'till_wallpaper_mascot.dart';

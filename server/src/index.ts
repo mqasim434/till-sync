@@ -62,7 +62,9 @@ async function main(): Promise<void> {
 
   const generatedPin = seedAdminIfEmpty();
   if (generatedPin) {
-    app.log.warn(`Sign in as "Admin" with PIN ${generatedPin}`);
+    app.log.warn(
+      `First-run Admin account created. Sign in as "Admin" with PIN ${generatedPin} and change it in Users.`,
+    );
   }
 
   await registerRoutes(app);

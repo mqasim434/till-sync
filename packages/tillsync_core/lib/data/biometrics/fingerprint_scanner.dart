@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../domain/models/models.dart';
@@ -8,11 +9,16 @@ const _primary = Color(0xFFF2A541);
 
 /// Captures fingerprint templates from a reader.
 ///
-/// Default implementation is a guided simulation so attendance works before a
-/// vendor SDK is wired. Replace [FingerprintScanner.instance] with a hardware
-/// adapter (DigitalPersona / Mantra / ZKTeco, etc.) when available.
+/// Production default reports that no reader is configured. In debug builds a
+/// simulated adapter is used so staff screens remain testable. Replace
+/// [FingerprintScanner.instance] with a hardware adapter (DigitalPersona /
+/// Mantra / ZKTeco, etc.) when available.
 abstract class FingerprintScanner {
-  static FingerprintScanner instance = SimulatedFingerprintScanner();
+  static FingerprintScanner instance =
+      kDebugMode ? SimulatedFingerprintScanner() : UnavailableFingerprintScanner();
+
+  /// Whether a real or simulated reader is available for UI affordances.
+  bool get isAvailable;
 
   Future<String?> captureForEnroll(
     BuildContext context, {
@@ -26,8 +32,52 @@ abstract class FingerprintScanner {
   });
 }
 
+/// Production stub until a vendor SDK is wired.
+class UnavailableFingerprintScanner implements FingerprintScanner {
+  @override
+  bool get isAvailable => false;
+
+  Future<void> _explain(BuildContext context) {
+    return showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Fingerprint reader not configured'),
+        content: const Text(
+          'No fingerprint hardware adapter is installed on this build. '
+          'Attendance can still use manual check-in until a scanner SDK is wired.',
+        ),
+        actions: [
+          FilledButton(onPressed: () => Navigator.pop(context), child: const Text('OK')),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Future<String?> captureForEnroll(
+    BuildContext context, {
+    required String employeeId,
+    required String employeeName,
+  }) async {
+    await _explain(context);
+    return null;
+  }
+
+  @override
+  Future<String?> captureForIdentify(
+    BuildContext context, {
+    required List<Employee> enrolled,
+  }) async {
+    await _explain(context);
+    return null;
+  }
+}
+
 class SimulatedFingerprintScanner implements FingerprintScanner {
   static String templateForEmployee(String employeeId) => 'sim-fp:$employeeId';
+
+  @override
+  bool get isAvailable => true;
 
   @override
   Future<String?> captureForEnroll(
@@ -46,7 +96,7 @@ class SimulatedFingerprintScanner implements FingerprintScanner {
             Text('Place $employeeName\'s finger on the scanner.'),
             const SizedBox(height: 12),
             const Text(
-              'No hardware SDK is configured yet — this saves a template slot for testing. Swap in your scanner SDK later without changing the staff screens.',
+              'Debug build: no hardware SDK — this saves a simulated template for testing.',
               style: TextStyle(color: _muted, fontSize: 13),
             ),
           ],
@@ -94,13 +144,7 @@ class SimulatedFingerprintScanner implements FingerprintScanner {
                 const Icon(Icons.fingerprint, size: 64, color: _primary),
                 const SizedBox(height: 12),
                 const Text(
-                  'Waiting for fingerprint reader…',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Hardware adapter not connected. Pick the staff member to simulate a match:',
+                  'Debug build — pick the staff member to simulate a match:',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: _muted, fontSize: 13),
                 ),

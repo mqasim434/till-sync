@@ -12,6 +12,15 @@ class TsColors {
   static const wallHill3 = Color(0xFF0A221F);
   static const wallMoon = Color(0xD9F2D7A6); // #F2D7A6 at 85% opacity
 
+  /// Launcher mascot (bottom-right walker) — warm tones on the night hills.
+  static const mascotSkin = Color(0xFFF2D7A6);
+  static const mascotHair = Color(0xFF2A1A00);
+  static const mascotShirt = Color(0xFFFFF7EA);
+  static const mascotPants = Color(0xFF163F42);
+  static const mascotShoe = Color(0xFF0A221F);
+  static const mascotFood = Color(0xFFC23B5E);
+  static const mascotDrink = Color(0xFF2F6FDB);
+
   /// Default brand accent; override via [AppTheme.light] / settings later.
   static const accent = Color(0xFFF2A541);
   static const onAccent = Color(0xFF2A1A00);

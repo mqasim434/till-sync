@@ -8,8 +8,6 @@ export 'widgets/ui/ui.dart' hide QtyStepper, SegmentedTabs;
 
 export 'shared/app_logo.dart';
 export 'shared/product_photo.dart';
-export 'shared/status_bar.dart';
-export 'shared/top_bar.dart';
 
 // Legacy Ink & Ember helpers still used by existing screens.
 export 'legacy/theme/app_colors.dart';
@@ -19,7 +17,6 @@ export 'legacy/widgets/page_header.dart';
 export 'legacy/widgets/qty_stepper.dart';
 export 'legacy/widgets/segmented_tabs.dart';
 export 'legacy/widgets/status_badge.dart';
-export 'legacy/widgets/table_chip.dart';
 
 // Shared auth / pairing / order-building screens (admin + waiter).
 export 'screens/host_qr_scan_screen.dart';

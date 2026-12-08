@@ -511,7 +511,7 @@ class _StaffManagementScreenState extends ConsumerState<StaffManagementScreen>
       children: [
         PageHeader(
           title: 'Staff',
-          subtitle: 'Employees, fingerprint attendance and salary slips.',
+          subtitle: 'Employees, attendance and salary slips.',
           actions: [
             FilledButton(
               onPressed: () => _editEmployee(),

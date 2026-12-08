@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import 'package:tillsync_ui/theme/tillsync_tokens.dart';
 
+import 'till_wallpaper_mascot.dart';
+
 /// Flat night hills + moon from Launcher.html SVG (viewBox 1440×900).
 class TillWallpaper extends StatelessWidget {
   const TillWallpaper({super.key, this.child});
@@ -21,10 +23,20 @@ class TillWallpaper extends StatelessWidget {
         return SizedBox(
           width: w,
           height: h,
-          child: CustomPaint(
-            painter: const _WallpaperPainter(),
-            size: Size(w, h),
-            child: SizedBox(width: w, height: h, child: child),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              CustomPaint(
+                painter: const _WallpaperPainter(),
+                size: Size(w, h),
+              ),
+              const Positioned(
+                right: 28,
+                bottom: 24,
+                child: TillWallpaperMascot(size: 120),
+              ),
+              if (child != null) Positioned.fill(child: child!),
+            ],
           ),
         );
       },

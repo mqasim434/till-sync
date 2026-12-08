@@ -1927,22 +1927,6 @@ class _CartPanel extends StatelessWidget {
                   ),
                 ],
                 const SizedBox(height: 10),
-                // Container(
-                //   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                //   decoration: BoxDecoration(
-                //     color: AppColors.background,
-                //     borderRadius: BorderRadius.circular(8),
-                //   ),
-                //   child: const Text(
-                //     'Service and delivery charges are added at the Order booth before the bill prints.',
-                //     style: TextStyle(
-                //       fontFamily: 'Inter',
-                //       fontSize: 12,
-                //       color: AppColors.textSubtle,
-                //     ),
-                //   ),
-                // ),
-                const SizedBox(height: 10),
                 FilledButton(
                   onPressed: canSubmit ? onSubmit : null,
                   style: FilledButton.styleFrom(
