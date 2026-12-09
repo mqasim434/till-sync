@@ -1,5 +1,5 @@
 name: tillsync_hall_display
-description: TillSync Hall Display — Android TV customer order queue.
+description: TillSync Hall Display — customer order board for Android TV and Windows.
 publish_to: "none"
 version: 1.0.0+1
 
@@ -16,6 +16,7 @@ dependencies:
   riverpod: ^2.6.1
   intl: ^0.20.2
   web_socket_channel: ^3.0.3
+  window_manager: ^0.5.2
   tillsync_core:
   tillsync_ui:
 

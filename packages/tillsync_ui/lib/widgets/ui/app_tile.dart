@@ -11,6 +11,8 @@ class AppTile extends StatefulWidget {
     this.iconColor,
     this.onTap,
     this.addOn = false,
+    this.tileSize,
+    this.iconSize,
   });
 
   final String label;
@@ -21,6 +23,10 @@ class AppTile extends StatefulWidget {
 
   /// Dashed “not in license” style.
   final bool addOn;
+
+  /// Override default [TsSize.launcherTile] (e.g. larger when desktop maximised).
+  final double? tileSize;
+  final double? iconSize;
 
   @override
   State<AppTile> createState() => _AppTileState();
@@ -33,6 +39,9 @@ class _AppTileState extends State<AppTile> {
   Widget build(BuildContext context) {
     final fg = widget.iconColor ??
         (widget.addOn ? const Color(0xCCFFFFFF) : Colors.white);
+    final tile = widget.tileSize ?? TsSize.launcherTile;
+    final iconSz = widget.iconSize ?? TsSize.launcherIcon;
+    final labelWidth = tile + 20;
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
@@ -42,15 +51,15 @@ class _AppTileState extends State<AppTile> {
         onTap: widget.onTap,
         behavior: HitTestBehavior.opaque,
         child: SizedBox(
-          width: 104,
+          width: labelWidth,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               AnimatedContainer(
                 duration: const Duration(milliseconds: 150),
-                transform: Matrix4.translationValues(0, _hover ? -3 : 0, 0),
-                width: TsSize.launcherTile,
-                height: TsSize.launcherTile,
+                transform: Matrix4.translationValues(0, _hover ? -2 : 0, 0),
+                width: tile,
+                height: tile,
                 decoration: BoxDecoration(
                   color: widget.addOn ? const Color(0x0FFFFFFF) : widget.color,
                   borderRadius: BorderRadius.circular(TsRadius.tile),
@@ -63,15 +72,21 @@ class _AppTileState extends State<AppTile> {
                       : null,
                 ),
                 alignment: Alignment.center,
-                child: Icon(widget.icon, size: TsSize.launcherIcon, color: fg),
+                child: Icon(widget.icon, size: iconSz, color: fg),
               ),
               const SizedBox(height: TsSpace.s10),
-              Text(
-                widget.label,
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TsText.label.copyWith(color: Colors.white),
+              SizedBox(
+                height: 18,
+                child: Text(
+                  widget.label,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TsText.label.copyWith(
+                    color: Colors.white,
+                    height: 1.1,
+                  ),
+                ),
               ),
             ],
           ),

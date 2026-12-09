@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { verifyLicenseObject } from '../../server/src/core/license/verify';
 import type { LicenseFile } from '../../server/src/core/license/schema';
-import { ANDROID_APPS, BUNDLED_NODE_VERSION } from './constants';
+import { ANDROID_APPS, BUNDLED_NODE_VERSION, WINDOWS_APPS } from './constants';
 import {
   copyDir,
   copyFile,
@@ -212,15 +212,20 @@ function writeReadme(outDir: string, opts: {
       ? '4. License is pre-installed under host/data/license.json.'
       : '4. Import a signed license from Settings → License and modules.',
     '',
-    'Waiter / Kitchen tablets',
-    '------------------------',
-    '1. Install the matching APK.',
+    'Waiter tablet (Android)',
+    '-----------------------',
+    '1. Install the waiter APK.',
     '2. Connect to the same Wi‑Fi as the counter.',
     '3. Scan the pairing QR from Settings → Network, then sign in with a PIN.',
     '',
-    'Hall display (Android TV)',
-    '-------------------------',
-    '1. Sideload the hall_display APK (or use adb).',
+    'Kitchen (Android or Windows)',
+    '----------------------------',
+    '1. Install the kitchen APK, or unzip kitchen-windows.zip and run the exe.',
+    '2. Same LAN as the counter; pair via QR / IP, then kitchen PIN.',
+    '',
+    'Hall display (Android TV or Windows)',
+    '------------------------------------',
+    '1. Sideload the hall_display APK, or unzip hall_display-windows.zip and run the exe.',
     '2. Pair the host, then enter the 6-digit code from Settings → Devices → Pair hall display.',
     '',
   ];
@@ -324,6 +329,35 @@ async function main(): Promise<void> {
       }
     } finally {
       restoreTitle();
+    }
+
+    // Kitchen + hall display Windows (pair to counter host; no Node bundle).
+    if (process.platform === 'win32') {
+      for (const app of WINDOWS_APPS) {
+        if (!args.generic && !modules.has(app.module)) {
+          console.log(`Skipping ${app.id} Windows (module not in license)`);
+          continue;
+        }
+        const appDir = path.join(root, app.dir);
+        console.log(`Building ${app.id} (Windows)…`);
+        runFlutter(
+          ['build', 'windows', '--release', ...dartDefines(version, brandName)],
+          { cwd: appDir },
+        );
+        const releaseDir = path.join(
+          appDir,
+          'build/windows/x64/runner/Release',
+        );
+        if (!fs.existsSync(releaseDir)) {
+          throw new Error(`Windows release folder missing: ${releaseDir}`);
+        }
+        const appOut = path.join(outDir, `${app.id}-windows`);
+        rmrf(appOut);
+        copyDir(releaseDir, appOut, { skip: /$^/ });
+        const zipPath = path.join(outDir, `${app.id}-windows.zip`);
+        zipDirectory(appOut, zipPath);
+        built.push(`${app.id}-windows.zip`);
+      }
     }
   }
 

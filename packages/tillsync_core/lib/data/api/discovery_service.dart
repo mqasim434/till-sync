@@ -139,38 +139,44 @@ class DiscoveryService {
       }
     });
 
-    sub = socket.listen((event) {
-      if (event != RawSocketEvent.read) return;
-      final dg = socket.receive();
-      if (dg == null) return;
-      try {
-        final map = jsonDecode(utf8.decode(dg.data));
-        if (map is! Map) return;
-        if (map['service'] != 'tillsync-host') return;
-        final hostId = map['host_id']?.toString();
-        final lanIp = map['lan_ip']?.toString();
-        final port = (map['port'] as num?)?.toInt() ?? defaultPort;
-        if (lanIp == null || lanIp.isEmpty) return;
-        final endpoint = HostEndpoint(host: lanIp, port: port, hostId: hostId);
-        if (expectedHostId != null &&
-            expectedHostId.isNotEmpty &&
-            hostId != null &&
-            hostId != expectedHostId) {
-          return;
-        }
-        if (expectedHostId != null &&
-            expectedHostId.isNotEmpty &&
-            hostId == expectedHostId) {
-          if (!completer.isCompleted) completer.complete(endpoint);
-          return;
-        }
-        bestAny ??= endpoint;
-        if ((expectedHostId == null || expectedHostId.isEmpty) && !completer.isCompleted) {
-          // Prefer first reply when no id filter; still wait briefly for match? take first.
-          completer.complete(endpoint);
-        }
-      } catch (_) {}
-    });
+    // Android often rejects UDP broadcast/multicast (errno=1). Those surface as
+    // socket stream errors — swallow so they don't become "Uncaught async error".
+    sub = socket.listen(
+      (event) {
+        if (event != RawSocketEvent.read) return;
+        final dg = socket.receive();
+        if (dg == null) return;
+        try {
+          final map = jsonDecode(utf8.decode(dg.data));
+          if (map is! Map) return;
+          if (map['service'] != 'tillsync-host') return;
+          final hostId = map['host_id']?.toString();
+          final lanIp = map['lan_ip']?.toString();
+          final port = (map['port'] as num?)?.toInt() ?? defaultPort;
+          if (lanIp == null || lanIp.isEmpty) return;
+          final endpoint = HostEndpoint(host: lanIp, port: port, hostId: hostId);
+          if (expectedHostId != null &&
+              expectedHostId.isNotEmpty &&
+              hostId != null &&
+              hostId != expectedHostId) {
+            return;
+          }
+          if (expectedHostId != null &&
+              expectedHostId.isNotEmpty &&
+              hostId == expectedHostId) {
+            if (!completer.isCompleted) completer.complete(endpoint);
+            return;
+          }
+          bestAny ??= endpoint;
+          if ((expectedHostId == null || expectedHostId.isEmpty) &&
+              !completer.isCompleted) {
+            completer.complete(endpoint);
+          }
+        } catch (_) {}
+      },
+      onError: (_) {},
+      cancelOnError: false,
+    );
 
     void sendTo(InternetAddress addr) {
       try {
@@ -205,6 +211,19 @@ class DiscoveryService {
   }
 
   Future<HostEndpoint?> _mdns({
+    required Duration timeout,
+    String? expectedHostId,
+  }) async {
+    // mDNS send failures on Android often escape as uncaught async errors;
+    // zone them so pairing via saved IP still works quietly.
+    HostEndpoint? found;
+    await runZonedGuarded(() async {
+      found = await _mdnsInner(timeout: timeout, expectedHostId: expectedHostId);
+    }, (_, __) {});
+    return found;
+  }
+
+  Future<HostEndpoint?> _mdnsInner({
     required Duration timeout,
     String? expectedHostId,
   }) async {
@@ -267,7 +286,8 @@ class DiscoveryService {
               port: srv.port,
               hostId: txtHostId,
             );
-            final verified = await _probeEndpoint(candidate, expectedHostId: expectedHostId);
+            final verified =
+                await _probeEndpoint(candidate, expectedHostId: expectedHostId);
             if (verified != null && !completer.isCompleted) {
               completer.complete(verified);
             }

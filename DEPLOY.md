@@ -1,9 +1,9 @@
 # TillSync — Deployment
 
-Offline LAN POS. One **counter Windows PC** runs the admin app + bundled Node host. **Waiter** and **kitchen** tablets and the **hall display** TV only run their Flutter apps.
+Offline LAN POS. One **counter Windows PC** runs the admin app + bundled Node host. Waiter, kitchen, and hall display clients pair over the LAN (Android and/or Windows) and **never** run the Node host.
 
 ```
-[Waiter / Kitchen / Hall TV]  -- REST + WebSocket --  [LAN]  --  [Counter + host]
+[Waiter / Kitchen / Hall]  -- REST + WebSocket --  [LAN]  --  [Counter + host]
 ```
 
 ---
@@ -14,10 +14,10 @@ Offline LAN POS. One **counter Windows PC** runs the admin app + bundled Node ho
 |---|---|---|
 | Counter Windows PC | Counter zip (`counter-windows.zip`) | Source of truth, printing, admin UI, license |
 | Waiter Android tablet | Waiter APK | Place / follow-up orders |
-| Kitchen Android tablet | Kitchen APK | KDS tickets |
-| Hall Android TV | Hall display APK | Customer preparing/ready numbers |
+| Kitchen Android / Windows | Kitchen APK or `kitchen-windows.zip` | KDS tickets |
+| Hall display Android TV / Windows | Hall APK or `hall_display-windows.zip` | Customer preparing/ready numbers |
 
-Tablets and TVs must **never** run the Node host.
+Satellite apps must **never** run the Node host.
 
 ---
 
@@ -36,8 +36,8 @@ Output under `dist/<client_id>/`:
 
 - `counter-windows.zip` — exe + `host/` (Node portable + `dist` + `node_modules` + optional `data/license.json`)
 - `waiter-*.apk` / zips if licensed
-- `kitchen-*.apk` if licensed
-- `hall_display-*.apk` if licensed
+- `kitchen-*.apk` / `kitchen-windows.zip` if licensed
+- `hall_display-*.apk` / `hall_display-windows.zip` if licensed
 - `README.txt`
 
 See `tools/build/README.md` and `docs/LICENSING.md`.

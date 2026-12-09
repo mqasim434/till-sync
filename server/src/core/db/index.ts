@@ -139,6 +139,17 @@ function ensureColumns(): void {
   // Must run AFTER FK rebuild — that rebuild used to drop these columns.
   ensurePaymentColumns();
   backfillDisplayNumbers();
+  ensurePerfIndexes();
+}
+
+function ensurePerfIndexes(): void {
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_orders_day_key ON orders(day_key)`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_orders_kitchen_status ON orders(kitchen_status)`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_orders_table_id ON orders(table_id)`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders(created_at)`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status)`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items(order_id)`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_order_items_product_id ON order_items(product_id)`);
 }
 
 function ensurePaymentColumns(): void {
@@ -725,7 +736,7 @@ export const orders = {
         `SELECT * FROM orders WHERE created_at >= ? AND created_at < ? ORDER BY created_at DESC`,
       )
       .all(fromIso, toIso) as Order[];
-    return rows.map((order) => hydrateOrder(order));
+    return hydrateOrders(rows);
   },
 
   /** Prefer this over created_at ranges — day_key is local calendar day (PKT-safe). */
@@ -733,7 +744,7 @@ export const orders = {
     const rows = db
       .prepare(`SELECT * FROM orders WHERE day_key = ? ORDER BY created_at DESC`)
       .all(dayKey) as Order[];
-    return rows.map((order) => hydrateOrder(order));
+    return hydrateOrders(rows);
   },
 
   listByDayKeyRange(fromDay: string, toDay: string): OrderWithItems[] {
@@ -742,7 +753,7 @@ export const orders = {
         `SELECT * FROM orders WHERE day_key >= ? AND day_key <= ? ORDER BY created_at DESC`,
       )
       .all(fromDay, toDay) as Order[];
-    return rows.map((order) => hydrateOrder(order));
+    return hydrateOrders(rows);
   },
 
   updatePending(
@@ -895,13 +906,44 @@ export const settings = {
 };
 
 export function hydrateOrder(order: Order): OrderWithItems {
-  const placer = users.getById(order.placed_by_user_id);
-  return {
+  return hydrateOrders([order])[0]!;
+}
+
+/** Batch hydrate — one items query + one users query for the whole list. */
+export function hydrateOrders(orderList: Order[]): OrderWithItems[] {
+  if (orderList.length === 0) return [];
+
+  const ids = orderList.map((o) => o.id);
+  const placeholders = ids.map(() => '?').join(',');
+  const itemRows = db
+    .prepare(
+      `SELECT oi.*, p.name AS product_name
+       FROM order_items oi
+       LEFT JOIN products p ON p.id = oi.product_id
+       WHERE oi.order_id IN (${placeholders})`,
+    )
+    .all(...ids) as OrderItemView[];
+
+  const itemsByOrder = new Map<string, OrderItemView[]>();
+  for (const item of itemRows) {
+    const list = itemsByOrder.get(item.order_id) ?? [];
+    list.push(item);
+    itemsByOrder.set(item.order_id, list);
+  }
+
+  const userIds = [...new Set(orderList.map((o) => o.placed_by_user_id))];
+  const nameByUser = new Map<string, string>();
+  for (const id of userIds) {
+    const u = users.getById(id);
+    if (u?.name) nameByUser.set(id, u.name);
+  }
+
+  return orderList.map((order) => ({
     ...order,
     display_id: formatOrderCode(order.display_no),
-    items: orderItems.listByOrder(order.id),
-    placed_by_name: placer?.name,
-  };
+    items: itemsByOrder.get(order.id) ?? [],
+    placed_by_name: nameByUser.get(order.placed_by_user_id),
+  }));
 }
 
 // Re-export module repos so existing `from '../db/db'` barrel stays convenient.

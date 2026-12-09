@@ -169,11 +169,14 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(QueryExecutor e) : super(e);
 
   @override
-  int get schemaVersion => 15;
+  int get schemaVersion => 16;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-        onCreate: (m) => m.createAll(),
+        onCreate: (m) async {
+          await m.createAll();
+          await _ensurePerfIndexes(this);
+        },
         onUpgrade: (m, from, to) async {
           // Additive only — never wipe local orders/outbox on upgrade.
           Future<void> tryAlter(String sql) async {
@@ -189,6 +192,7 @@ class AppDatabase extends _$AppDatabase {
           ).get();
           if (tables.isEmpty) {
             await m.createAll();
+            await _ensurePerfIndexes(this);
             return;
           }
 
@@ -223,11 +227,31 @@ class AppDatabase extends _$AppDatabase {
             await tryAlter('ALTER TABLE orders ADD COLUMN kitchen_served_at TEXT');
             await tryAlter('ALTER TABLE categories ADD COLUMN station TEXT');
           }
+          if (from < 16) {
+            await _ensurePerfIndexes(this);
+          }
         },
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON');
+          await _ensurePerfIndexes(this);
         },
       );
+}
+
+Future<void> _ensurePerfIndexes(GeneratedDatabase db) async {
+  Future<void> idx(String sql) async {
+    try {
+      await db.customStatement(sql);
+    } catch (_) {}
+  }
+
+  await idx('CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders(created_at)');
+  await idx('CREATE INDEX IF NOT EXISTS idx_orders_payment_status ON orders(payment_status)');
+  await idx('CREATE INDEX IF NOT EXISTS idx_orders_kitchen_status ON orders(kitchen_status)');
+  await idx('CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items(order_id)');
+  await idx('CREATE INDEX IF NOT EXISTS idx_outbox_status ON outbox(status)');
+  await idx('CREATE INDEX IF NOT EXISTS idx_stock_movements_order_id ON stock_movements(order_id)');
+  await idx('CREATE INDEX IF NOT EXISTS idx_recipes_product_id ON recipes(product_id)');
 }
 
 LazyDatabase _openConnection() {

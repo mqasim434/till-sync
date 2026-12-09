@@ -25,6 +25,7 @@ export function migrateKitchenDb(_db: Database.Database): void {
   _db.exec(
     `CREATE INDEX IF NOT EXISTS idx_orders_kitchen_status ON orders(kitchen_status)`,
   );
+  _db.exec(`CREATE INDEX IF NOT EXISTS idx_orders_day_key ON orders(day_key)`);
 }
 
 export function isKitchenStatus(value: string): value is KitchenStatus {

@@ -74,6 +74,20 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
       );
       return;
     }
+    final clash = _users.where(
+      (u) => u.active && u.name.toLowerCase() == n.toLowerCase(),
+    );
+    if (clash.isNotEmpty) {
+      final existing = clash.first;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'A ${existing.role.name} named “${existing.name}” already exists — pick a different name',
+          ),
+        ),
+      );
+      return;
+    }
     setState(() => _creating = true);
     try {
       await ref.read(apiClientProvider).createUser(name: n, pin: p, role: _createRole);
@@ -85,7 +99,8 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$label “$n” created')));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not create user: $e')));
+      final msg = e is ApiException ? e.message : e.toString();
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
     } finally {
       if (mounted) setState(() => _creating = false);
     }

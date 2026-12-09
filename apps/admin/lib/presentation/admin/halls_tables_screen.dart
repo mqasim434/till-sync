@@ -914,9 +914,22 @@ class _TableCard extends StatelessWidget {
           else if (occupied)
             Row(
               children: [
-                _SmallBtn(label: 'View order', onPressed: onViewOrder, bordered: true, dangerTint: true),
-                const SizedBox(width: 6),
-                _SmallBtn(label: 'Make free', onPressed: onMakeFree, danger: true),
+                Flexible(
+                  child: _SmallBtn(
+                    label: 'View order',
+                    onPressed: onViewOrder,
+                    bordered: true,
+                    dangerTint: true,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: _SmallBtn(
+                    label: 'Make free',
+                    onPressed: onMakeFree,
+                    danger: true,
+                  ),
+                ),
               ],
             )
           else
@@ -944,18 +957,30 @@ class _SmallBtn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final labelStyle = const TextStyle(
+      fontFamily: 'Inter',
+      fontSize: 12,
+      fontWeight: FontWeight.w600,
+    );
+    final labelChild = Text(
+      label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      softWrap: false,
+      style: labelStyle,
+    );
+
     if (!bordered && danger) {
       return TextButton(
         onPressed: onPressed,
         style: TextButton.styleFrom(
           minimumSize: const Size(0, 34),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          visualDensity: VisualDensity.compact,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
           foregroundColor: AppColors.dangerText,
         ),
-        child: Text(
-          label,
-          style: const TextStyle(fontFamily: 'Inter', fontSize: 12, fontWeight: FontWeight.w600),
-        ),
+        child: labelChild,
       );
     }
 
@@ -963,7 +988,9 @@ class _SmallBtn extends StatelessWidget {
       onPressed: onPressed,
       style: OutlinedButton.styleFrom(
         minimumSize: const Size(0, 34),
-        padding: const EdgeInsets.symmetric(horizontal: 10),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        visualDensity: VisualDensity.compact,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
         foregroundColor: AppColors.text,
         backgroundColor: AppColors.surface,
         side: BorderSide(
@@ -971,10 +998,7 @@ class _SmallBtn extends StatelessWidget {
         ),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       ),
-      child: Text(
-        label,
-        style: const TextStyle(fontFamily: 'Inter', fontSize: 12, fontWeight: FontWeight.w600),
-      ),
+      child: labelChild,
     );
   }
 }

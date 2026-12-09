@@ -9,6 +9,7 @@ import 'package:window_manager/window_manager.dart';
 
 import 'package:tillsync_core/tillsync_core.dart';
 import 'package:tillsync_ui/tillsync_ui.dart';
+import '../../windows_window.dart';
 import 'admin_modules.dart';
 
 class LauncherScreen extends ConsumerStatefulWidget {
@@ -25,7 +26,8 @@ class LauncherScreen extends ConsumerStatefulWidget {
   ConsumerState<LauncherScreen> createState() => _LauncherScreenState();
 }
 
-class _LauncherScreenState extends ConsumerState<LauncherScreen> {
+class _LauncherScreenState extends ConsumerState<LauncherScreen>
+    with WindowListener {
   String _restaurant = 'TillSync';
   bool _isMaximised = true;
   Order? _toastOrder;
@@ -35,6 +37,9 @@ class _LauncherScreenState extends ConsumerState<LauncherScreen> {
   @override
   void initState() {
     super.initState();
+    if (!kIsWeb && Platform.isWindows) {
+      windowManager.addListener(this);
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadRestaurant();
       _syncMaximisedFlag();
@@ -43,8 +48,36 @@ class _LauncherScreenState extends ConsumerState<LauncherScreen> {
 
   @override
   void dispose() {
+    if (!kIsWeb && Platform.isWindows) {
+      windowManager.removeListener(this);
+    }
     _toastTimer?.cancel();
     super.dispose();
+  }
+
+  @override
+  void onWindowMaximize() {
+    if (mounted) setState(() => _isMaximised = true);
+  }
+
+  @override
+  void onWindowUnmaximize() {
+    if (mounted) setState(() => _isMaximised = false);
+  }
+
+  @override
+  void onWindowRestore() {
+    unawaited(_syncMaximisedFlag());
+  }
+
+  @override
+  void onWindowEnterFullScreen() {
+    if (mounted) setState(() => _isMaximised = true);
+  }
+
+  @override
+  void onWindowLeaveFullScreen() {
+    unawaited(_syncMaximisedFlag());
   }
 
   void _showOrderToast(Order order) {
@@ -141,8 +174,8 @@ class _LauncherScreenState extends ConsumerState<LauncherScreen> {
   Future<void> _syncMaximisedFlag() async {
     if (kIsWeb || !Platform.isWindows) return;
     try {
-      final maximised = await windowManager.isMaximized();
-      if (mounted) setState(() => _isMaximised = maximised);
+      final filled = await isAdminWindowFilled();
+      if (mounted) setState(() => _isMaximised = filled);
     } catch (_) {}
   }
 
@@ -197,9 +230,7 @@ class _LauncherScreenState extends ConsumerState<LauncherScreen> {
     final tables = floor.tables;
     final occupied = tables.where((t) => t.occupied).length;
 
-    final kitchenQueue = orders
-        .where((o) => !o.isCancelled && !o.isPaid)
-        .length;
+    final kitchenQueue = todays.where((o) => !o.isCancelled && !o.isPaid).length;
 
     final license = ref.watch(licenseProvider);
     final modulesState = ref.watch(modulesProvider);
@@ -247,9 +278,19 @@ class _LauncherScreenState extends ConsumerState<LauncherScreen> {
     final hostOnline = sync.link == LinkState.online;
 
     final wide = MediaQuery.sizeOf(context).width >= 1100;
-    final columns = wide
-        ? TsSize.launcherColumns
-        : TsSize.launcherColumnsCompact;
+    final fillDesktop = _isMaximised;
+    final columns = fillDesktop
+        ? TsSize.launcherColumnsMax
+        : wide
+            ? TsSize.launcherColumns
+            : TsSize.launcherColumnsCompact;
+    final tileSize =
+        fillDesktop ? TsSize.launcherTileMax : TsSize.launcherTile;
+    final iconSize =
+        fillDesktop ? TsSize.launcherIconMax : TsSize.launcherIcon;
+    final hPad = fillDesktop ? 72.0 : (wide ? 56.0 : 28.0);
+    final topPad = fillDesktop ? 56.0 : 48.0;
+    final dockClearance = TsSize.dockBottom + TsSize.dockTile + (fillDesktop ? 40 : 28);
 
     return SizedBox.expand(
       child: TillWallpaper(
@@ -336,19 +377,17 @@ class _LauncherScreenState extends ConsumerState<LauncherScreen> {
               onMinimise: () async {
                 if (kIsWeb || !Platform.isWindows) return;
                 try {
-                  // Do not unmaximize/fullscreen-exit first — that flashes a
-                  // restored window before the taskbar minimize.
-                  await windowManager.minimize();
+                  await minimizeAdminWindow();
                 } catch (_) {}
               },
               onMaximise: () async {
                 if (kIsWeb || !Platform.isWindows) return;
                 try {
-                  if (await windowManager.isMaximized()) {
-                    await windowManager.unmaximize();
+                  if (_isMaximised) {
+                    await restoreAdminWindow();
                     if (mounted) setState(() => _isMaximised = false);
                   } else {
-                    await windowManager.maximize();
+                    await maximizeAdminWindow();
                     if (mounted) setState(() => _isMaximised = true);
                   }
                 } catch (_) {}
@@ -366,19 +405,26 @@ class _LauncherScreenState extends ConsumerState<LauncherScreen> {
             Expanded(
               child: Padding(
                 padding: EdgeInsets.fromLTRB(
-                  wide ? 56 : 28,
-                  48,
-                  wide ? 56 : 28,
-                  TsSize.dockBottom + TsSize.dockTile + 28,
+                  hPad,
+                  topPad,
+                  hPad,
+                  dockClearance,
                 ),
                 child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: fillDesktop
+                      ? CrossAxisAlignment.stretch
+                      : CrossAxisAlignment.start,
                   children: [
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('$greeting, $name', style: TsText.display),
+                          Text(
+                            '$greeting, $name',
+                            style: fillDesktop
+                                ? TsText.display.copyWith(fontSize: 40)
+                                : TsText.display,
+                          ),
                           const SizedBox(height: 6),
                           Text(
                             banner?.$2 ??
@@ -388,22 +434,27 @@ class _LauncherScreenState extends ConsumerState<LauncherScreen> {
                               color: TsColors.glassText2,
                             ),
                           ),
-                          const SizedBox(height: 20),
+                          SizedBox(height: fillDesktop ? 28 : 20),
                           Expanded(
                             child: GridView.builder(
                               itemCount: modules.length,
                               gridDelegate:
                                   SliverGridDelegateWithFixedCrossAxisCount(
                                     crossAxisCount: columns,
-                                    // Tile is ~110 tall; keep cells short so rows sit closer.
-                                    mainAxisSpacing: TsSpace.s16,
-                                    crossAxisSpacing: 8,
-                                    childAspectRatio: 1.15,
+                                    mainAxisSpacing:
+                                        fillDesktop ? TsSpace.s24 : TsSpace.s16,
+                                    crossAxisSpacing: fillDesktop ? 14 : 8,
+                                    // Explicit height: icon tile + gap + label
+                                    // (+ hover lift), so cells never clip.
+                                    mainAxisExtent: tileSize + TsSpace.s10 + 26,
                                   ),
                               itemBuilder: (context, i) {
                                 final m = modules[i];
                                 final boothLocked = trialExpired && m.id == 'booth';
-                                return Center(
+                                return Align(
+                                  alignment: fillDesktop
+                                      ? Alignment.center
+                                      : Alignment.topCenter,
                                   child: AppTile(
                                     label: m.addOn
                                         ? '${m.label} · add on'
@@ -413,6 +464,8 @@ class _LauncherScreenState extends ConsumerState<LauncherScreen> {
                                     icon: m.icon,
                                     color: m.color,
                                     iconColor: m.iconColor,
+                                    tileSize: tileSize,
+                                    iconSize: iconSize,
                                     addOn: m.addOn || boothLocked,
                                     onTap: boothLocked
                                         ? () => widget.onOpenModule('settings')
@@ -432,10 +485,11 @@ class _LauncherScreenState extends ConsumerState<LauncherScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(width: 20),
+                    SizedBox(width: fillDesktop ? 28 : 20),
                     SizedBox(
-                      width: 300,
+                      width: fillDesktop ? 340 : 300,
                       child: _WidgetsColumn(
+                        fillHeight: fillDesktop,
                         salesLabel: Money.format(salesCents, currency),
                         salesSub: '${paid.length} orders · $open open',
                         tablesLabel: '$occupied / ${tables.length}',
@@ -449,7 +503,9 @@ class _LauncherScreenState extends ConsumerState<LauncherScreen> {
             Align(
               alignment: Alignment.bottomCenter,
               child: Padding(
-                padding: const EdgeInsets.only(bottom: TsSize.dockBottom),
+                padding: EdgeInsets.only(
+                  bottom: fillDesktop ? TsSize.dockBottom + 8 : TsSize.dockBottom,
+                ),
                 child: TillDock(
                   items: [
                     for (final m in dockModules)
@@ -666,15 +722,51 @@ class _WidgetsColumn extends StatelessWidget {
     required this.salesSub,
     required this.tablesLabel,
     required this.kitchenLabel,
+    this.fillHeight = false,
   });
 
   final String salesLabel;
   final String salesSub;
   final String tablesLabel;
   final String kitchenLabel;
+  final bool fillHeight;
 
   @override
   Widget build(BuildContext context) {
+    final notifications = GlassPanel(
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Notifications',
+            style: TsText.label.copyWith(color: TsColors.glassText2),
+          ),
+          const SizedBox(height: 12),
+          _Notif(
+            color: TsColors.accent,
+            title: kitchenLabel == '0'
+                ? 'Kitchen is clear'
+                : '$kitchenLabel open orders in kitchen',
+            sub: 'Live from orders',
+          ),
+          const SizedBox(height: 12),
+          const _Notif(
+            color: Color(0xFF5B8DEF),
+            title: 'Host connection',
+            sub: 'See menu bar status',
+          ),
+          const SizedBox(height: 12),
+          const _Notif(
+            color: Color(0xFFE58AA8),
+            title: 'Backups run on the host',
+            sub: 'Every 15 minutes',
+          ),
+          if (fillHeight) const Spacer(),
+        ],
+      ),
+    );
+
     return Column(
       children: [
         GlassPanel(
@@ -691,7 +783,10 @@ class _WidgetsColumn extends StatelessWidget {
                 salesLabel,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TsText.h1Kpi.copyWith(color: Colors.white, fontSize: 30),
+                style: TsText.h1Kpi.copyWith(
+                  color: Colors.white,
+                  fontSize: fillHeight ? 36 : 30,
+                ),
               ),
               const SizedBox(height: 4),
               Text(
@@ -719,7 +814,7 @@ class _WidgetsColumn extends StatelessWidget {
                       tablesLabel,
                       style: TsText.h2.copyWith(
                         color: Colors.white,
-                        fontSize: 24,
+                        fontSize: fillHeight ? 28 : 24,
                       ),
                     ),
                     Text(
@@ -748,7 +843,7 @@ class _WidgetsColumn extends StatelessWidget {
                       kitchenLabel,
                       style: TsText.h2.copyWith(
                         color: Colors.white,
-                        fontSize: 24,
+                        fontSize: fillHeight ? 28 : 24,
                       ),
                     ),
                     Text(
@@ -764,38 +859,7 @@ class _WidgetsColumn extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 14),
-        GlassPanel(
-          padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Notifications',
-                style: TsText.label.copyWith(color: TsColors.glassText2),
-              ),
-              const SizedBox(height: 12),
-              _Notif(
-                color: TsColors.accent,
-                title: kitchenLabel == '0'
-                    ? 'Kitchen is clear'
-                    : '$kitchenLabel open orders in kitchen',
-                sub: 'Live from orders',
-              ),
-              const SizedBox(height: 12),
-              const _Notif(
-                color: Color(0xFF5B8DEF),
-                title: 'Host connection',
-                sub: 'See menu bar status',
-              ),
-              const SizedBox(height: 12),
-              const _Notif(
-                color: Color(0xFFE58AA8),
-                title: 'Backups run on the host',
-                sub: 'Every 15 minutes',
-              ),
-            ],
-          ),
-        ),
+        if (fillHeight) Expanded(child: notifications) else notifications,
       ],
     );
   }

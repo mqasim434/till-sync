@@ -433,6 +433,11 @@ class SyncEngine {
         );
       } catch (_) {}
 
+      try {
+        await db.pruneStaleOrders();
+        await db.pruneSyncedOutbox();
+      } catch (_) {}
+
       _hostReachable = true;
       _setLink(LinkState.online);
     } catch (_) {

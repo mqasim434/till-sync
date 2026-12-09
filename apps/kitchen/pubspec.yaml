@@ -1,5 +1,5 @@
 name: tillsync_kitchen
-description: TillSync Kitchen — Android tablet kitchen display on the LAN.
+description: TillSync Kitchen — kitchen display for Android tablet and Windows.
 publish_to: "none"
 version: 1.0.0+1
 
@@ -15,6 +15,7 @@ dependencies:
   flutter_riverpod: ^2.6.1
   riverpod: ^2.6.1
   intl: ^0.20.2
+  window_manager: ^0.5.2
   tillsync_core:
   tillsync_ui:
 

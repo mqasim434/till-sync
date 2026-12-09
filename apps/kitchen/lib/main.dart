@@ -1,7 +1,10 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tillsync_core/tillsync_core.dart';
+import 'package:window_manager/window_manager.dart';
 
 import 'app.dart';
 
@@ -18,6 +21,14 @@ Future<void> main() async {
     return true;
   };
 
+  if (!kIsWeb && Platform.isWindows) {
+    try {
+      await _configureDesktopWindow('TillSync Kitchen');
+    } catch (e, st) {
+      debugPrint('[TillSync Kitchen] window_manager unavailable: $e\n$st');
+    }
+  }
+
   final prefs = await AppPrefs.init();
   final db = LocalDb();
 
@@ -31,4 +42,22 @@ Future<void> main() async {
       child: const TillSyncKitchenApp(),
     ),
   );
+}
+
+Future<void> _configureDesktopWindow(String title) async {
+  await windowManager.ensureInitialized();
+  final options = WindowOptions(
+    size: const Size(1600, 900),
+    minimumSize: const Size(1024, 640),
+    center: true,
+    fullScreen: false,
+    titleBarStyle: TitleBarStyle.normal,
+    skipTaskbar: false,
+    title: title,
+  );
+  await windowManager.waitUntilReadyToShow(options, () async {
+    await windowManager.maximize();
+    await windowManager.show();
+    await windowManager.focus();
+  });
 }

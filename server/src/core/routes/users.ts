@@ -67,8 +67,28 @@ export const userRoutes: FastifyPluginAsync = async (app) => {
   app.post('/api/users', async (request, reply) => {
     requireAdmin(request);
     const body = userCreateBody.parse(request.body);
-    if (users.getByName(body.name)) {
-      throw new HttpError(409, 'A user with that name already exists');
+    const existing = users.getByName(body.name);
+    if (existing) {
+      // Soft-deleted / deactivated login: reactivate with the new PIN + role
+      // instead of forcing the admin to invent a different name.
+      if (existing.active === 0) {
+        const updated = users.update(existing.id, {
+          name: body.name,
+          pin: body.pin,
+          role: body.role,
+          active: 1,
+          allowed_modules: body.allowed_modules,
+        });
+        if (!updated) {
+          throw new HttpError(404, 'User not found');
+        }
+        emitUsersUpdated();
+        return reply.status(200).send({ user: publicUserJson(updated) });
+      }
+      throw new HttpError(
+        409,
+        `A ${existing.role} named “${existing.name}” already exists — pick a different name`,
+      );
     }
     const created = users.insert({
       name: body.name,

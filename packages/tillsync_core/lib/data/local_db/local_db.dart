@@ -8,6 +8,9 @@ import 'app_database.dart';
 
 const _uuid = Uuid();
 
+/// Keep recent history locally; older closed orders are pruned on sync.
+const kLocalOrderRetainDays = 14;
+
 class LocalDb {
   LocalDb({AppDatabase? database}) : db = database ?? AppDatabase();
 
@@ -37,14 +40,24 @@ class LocalDb {
     return rows.map(_mapProduct).toList();
   }
 
+  /// Live orders for UI: last [kLocalOrderRetainDays] days, plus any still-open
+  /// bills / kitchen tickets older than that window.
   Stream<List<models.Order>> watchOrders() {
-    return (db.select(db.orders)..orderBy([(t) => OrderingTerm.desc(t.createdAt)])).watch().asyncMap((rows) async {
-      final result = <models.Order>[];
-      for (final row in rows) {
-        result.add(await _orderWithItems(row));
-      }
-      return result;
-    });
+    final cutoff = DateTime.now()
+        .toUtc()
+        .subtract(const Duration(days: kLocalOrderRetainDays))
+        .toIso8601String();
+    return (db.select(db.orders)
+          ..where(
+            (t) =>
+                t.createdAt.isBiggerOrEqualValue(cutoff) |
+                (t.status.equals('placed') & t.paymentStatus.equals('unpaid')) |
+                (t.status.equals('placed') &
+                    t.kitchenStatus.isIn(const ['queued', 'preparing', 'ready'])),
+          )
+          ..orderBy([(t) => OrderingTerm.desc(t.createdAt)]))
+        .watch()
+        .asyncMap(_hydrateOrders);
   }
 
   Stream<int> watchPendingCount() {
@@ -67,11 +80,40 @@ class LocalDb {
         .map((rows) => rows.first.read<int>('c'));
   }
 
-  Future<List<OutboxData>> pendingOutbox() {
+  Future<List<OutboxData>> pendingOutbox({int limit = 40}) {
     return (db.select(db.outbox)
           ..where((t) => t.status.equals('pending'))
-          ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]))
+          ..orderBy([(t) => OrderingTerm.asc(t.createdAt)])
+          ..limit(limit))
         .get();
+  }
+
+  /// Drop successfully synced outbox rows so the table does not grow forever.
+  Future<int> pruneSyncedOutbox() {
+    return (db.delete(db.outbox)..where((t) => t.status.equals('synced'))).go();
+  }
+
+  /// Remove closed orders older than the retain window (keeps unpaid / open kitchen).
+  Future<int> pruneStaleOrders({int retainDays = kLocalOrderRetainDays}) async {
+    final cutoff = DateTime.now()
+        .toUtc()
+        .subtract(Duration(days: retainDays))
+        .toIso8601String();
+    final rows = await (db.select(db.orders)
+          ..where((t) => t.createdAt.isSmallerThanValue(cutoff)))
+        .get();
+    var removed = 0;
+    for (final row in rows) {
+      final openBill = row.status != 'cancelled' && row.paymentStatus == 'unpaid';
+      final openKitchen = row.status != 'cancelled' &&
+          (row.kitchenStatus == 'queued' ||
+              row.kitchenStatus == 'preparing' ||
+              row.kitchenStatus == 'ready');
+      if (openBill || openKitchen) continue;
+      await deleteOrderLocally(row.id);
+      removed++;
+    }
+    return removed;
   }
 
   /// Pending + permanently failed rows — keep these order IDs out of ghost purge.
@@ -508,7 +550,19 @@ class LocalDb {
     required Set<String> hostOrderIds,
     required Set<String> keepIds,
   }) async {
-    final rows = await db.select(db.orders).get();
+    // Narrow scan around the local calendar day (±1 day for TZ offsets).
+    final day = DateTime.parse(dayYmd);
+    final rows = await (db.select(db.orders)
+          ..where(
+            (t) =>
+                t.createdAt.isBiggerOrEqualValue(
+                      day.toUtc().subtract(const Duration(days: 1)).toIso8601String(),
+                    ) &
+                t.createdAt.isSmallerThanValue(
+                  day.toUtc().add(const Duration(days: 2)).toIso8601String(),
+                ),
+          ))
+        .get();
     var removed = 0;
     for (final row in rows) {
       final created = DateTime.tryParse(row.createdAt)?.toLocal();
@@ -684,49 +738,76 @@ class LocalDb {
   }
 
   Future<models.Order> _orderWithItems(Order row) async {
-    final items = await (db.select(db.orderItems)..where((t) => t.orderId.equals(row.id))).get();
-    final mapped = <models.OrderItem>[];
-    for (final item in items) {
-      final product = await (db.select(db.products)..where((t) => t.id.equals(item.productId))).getSingleOrNull();
-      mapped.add(
-        models.OrderItem(
-          id: item.id,
-          orderId: item.orderId,
-          productId: item.productId,
-          qty: item.qty,
-          unitPriceCents: item.unitPriceCents,
-          productName: product?.name,
-          variantName: item.variantName,
-        ),
-      );
+    final list = await _hydrateOrders([row]);
+    return list.first;
+  }
+
+  /// Batch-load items, product names, and placers for [rows] (avoids N+1).
+  Future<List<models.Order>> _hydrateOrders(List<Order> rows) async {
+    if (rows.isEmpty) return const [];
+
+    final orderIds = rows.map((r) => r.id).toList(growable: false);
+    final allItems = await (db.select(db.orderItems)
+          ..where((t) => t.orderId.isIn(orderIds)))
+        .get();
+
+    final productIds = allItems.map((i) => i.productId).toSet().toList();
+    final userIds = rows.map((r) => r.placedByUserId).toSet().toList();
+
+    final products = productIds.isEmpty
+        ? const <Product>[]
+        : await (db.select(db.products)..where((t) => t.id.isIn(productIds))).get();
+    final staff = userIds.isEmpty
+        ? const <User>[]
+        : await (db.select(db.users)..where((t) => t.id.isIn(userIds))).get();
+
+    final productNames = {for (final p in products) p.id: p.name};
+    final userNames = {for (final u in staff) u.id: u.name};
+    final itemsByOrder = <String, List<OrderItem>>{};
+    for (final item in allItems) {
+      (itemsByOrder[item.orderId] ??= <OrderItem>[]).add(item);
     }
-    final placer = await (db.select(db.users)..where((t) => t.id.equals(row.placedByUserId))).getSingleOrNull();
-    return models.Order(
-      id: row.id,
-      placedByUserId: row.placedByUserId,
-      tableNumber: row.tableNumber,
-      tableId: row.tableId,
-      status: row.status,
-      totalCents: row.totalCents,
-      serviceChargeCents: row.serviceChargeCents,
-      note: row.note,
-      createdAt: row.createdAt,
-      cancelledAt: row.cancelledAt,
-      cancelledByUserId: row.cancelledByUserId,
-      syncedAt: row.syncedAt,
-      printedAt: row.printedAt,
-      placedByName: placer?.name,
-      items: mapped,
-      source: models.OrderSource.fromName(row.source),
-      orderType: models.OrderType.fromName(row.orderType),
-      paymentStatus: models.PaymentStatus.fromName(row.paymentStatus),
-      paidAt: row.paidAt,
-      displayNo: row.displayNo,
-      kitchenStatus: models.KitchenStatus.fromName(row.kitchenStatus),
-      kitchenStartedAt: row.kitchenStartedAt,
-      kitchenReadyAt: row.kitchenReadyAt,
-      kitchenServedAt: row.kitchenServedAt,
-    );
+
+    return [
+      for (final row in rows)
+        models.Order(
+          id: row.id,
+          placedByUserId: row.placedByUserId,
+          tableNumber: row.tableNumber,
+          tableId: row.tableId,
+          status: row.status,
+          totalCents: row.totalCents,
+          serviceChargeCents: row.serviceChargeCents,
+          note: row.note,
+          createdAt: row.createdAt,
+          cancelledAt: row.cancelledAt,
+          cancelledByUserId: row.cancelledByUserId,
+          syncedAt: row.syncedAt,
+          printedAt: row.printedAt,
+          placedByName: userNames[row.placedByUserId],
+          items: [
+            for (final item in itemsByOrder[row.id] ?? const <OrderItem>[])
+              models.OrderItem(
+                id: item.id,
+                orderId: item.orderId,
+                productId: item.productId,
+                qty: item.qty,
+                unitPriceCents: item.unitPriceCents,
+                productName: productNames[item.productId],
+                variantName: item.variantName,
+              ),
+          ],
+          source: models.OrderSource.fromName(row.source),
+          orderType: models.OrderType.fromName(row.orderType),
+          paymentStatus: models.PaymentStatus.fromName(row.paymentStatus),
+          paidAt: row.paidAt,
+          displayNo: row.displayNo,
+          kitchenStatus: models.KitchenStatus.fromName(row.kitchenStatus),
+          kitchenStartedAt: row.kitchenStartedAt,
+          kitchenReadyAt: row.kitchenReadyAt,
+          kitchenServedAt: row.kitchenServedAt,
+        ),
+    ];
   }
 
   models.Product _mapProduct(Product row) {

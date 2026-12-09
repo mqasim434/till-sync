@@ -9,6 +9,7 @@ import 'package:window_manager/window_manager.dart';
 import 'app.dart';
 import 'data/host/host_process.dart';
 import 'package:tillsync_core/tillsync_core.dart';
+import 'windows_window.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -66,22 +67,20 @@ Future<void> _configureDesktopWindow() async {
   await windowManager.ensureInitialized();
 
   const options = WindowOptions(
-    size: Size(1920, 1080),
+    size: Size(1600, 900),
     minimumSize: Size(1280, 720),
     center: true,
     fullScreen: false,
     titleBarStyle: TitleBarStyle.hidden,
-    backgroundColor: Colors.transparent,
     skipTaskbar: false,
     title: kBrandName,
   );
 
   await windowManager.waitUntilReadyToShow(options, () async {
     await windowManager.setTitleBarStyle(TitleBarStyle.hidden);
-    await windowManager.setFullScreen(false);
-    await windowManager.maximize();
     await windowManager.show();
     await windowManager.focus();
+    await maximizeAdminWindow();
   });
 }
 

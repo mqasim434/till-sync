@@ -26,6 +26,7 @@ class _KitchenDisplayScreenState extends ConsumerState<KitchenDisplayScreen> {
   Set<String> _knownIds = {};
   final _chime = OrderAlertPlayer();
   Timer? _clock;
+  Timer? _refreshDebounce;
   DateTime _now = DateTime.now();
 
   @override
@@ -41,9 +42,18 @@ class _KitchenDisplayScreenState extends ConsumerState<KitchenDisplayScreen> {
   @override
   void dispose() {
     _clock?.cancel();
+    _refreshDebounce?.cancel();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     unawaited(_chime.dispose());
     super.dispose();
+  }
+
+  /// Coalesce rapid local order-stream ticks into one HTTP refresh.
+  void _scheduleTicketRefresh() {
+    _refreshDebounce?.cancel();
+    _refreshDebounce = Timer(const Duration(milliseconds: 450), () {
+      unawaited(_refreshTickets());
+    });
   }
 
   Future<void> _bootstrap() async {
@@ -138,9 +148,9 @@ class _KitchenDisplayScreenState extends ConsumerState<KitchenDisplayScreen> {
         unawaited(_refreshTickets());
       }
     });
-    // Refetch when local orders stream updates (WS upserts).
+    // Refetch when local orders stream updates (WS upserts) — debounced.
     ref.listen(ordersProvider, (prev, next) {
-      unawaited(_refreshTickets());
+      _scheduleTicketRefresh();
     });
 
     final offline = sync.link != LinkState.online;
@@ -182,85 +192,163 @@ class _KitchenDisplayScreenState extends ConsumerState<KitchenDisplayScreen> {
                     child: CircularProgressIndicator(color: Colors.white),
                   )
                 : Padding(
-                    padding: const EdgeInsets.fromLTRB(24, 18, 24, 12),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(
-                          child: _Column(
-                            title: 'New',
-                            tickets: _col(KitchenStatus.queued),
-                            alertMinutes: _alertMinutes,
-                            now: _now,
-                            onAction: (o) => _patch(o, KitchenStatus.preparing),
-                            actionLabel: 'Start cooking',
-                            accent: const Color(0xFF2B4C7E),
-                          ),
-                        ),
-                        const SizedBox(width: 18),
-                        Expanded(
-                          child: _Column(
-                            title: 'Preparing',
-                            tickets: _col(KitchenStatus.preparing),
-                            alertMinutes: _alertMinutes,
-                            now: _now,
-                            onAction: (o) => _patch(o, KitchenStatus.ready),
-                            actionLabel: 'Mark ready',
-                            accent: const Color(0xFF7A4A12),
-                            overdueAccent: const Color(0xFF8A2A1A),
-                          ),
-                        ),
-                        const SizedBox(width: 18),
-                        Expanded(
-                          child: _Column(
-                            title: 'Ready',
-                            tickets: _col(KitchenStatus.ready),
-                            alertMinutes: _alertMinutes,
-                            now: _now,
-                            onAction: (o) => _patch(o, KitchenStatus.served),
-                            actionLabel: 'Bump, picked up',
-                            accent: const Color(0xFF1E5A3E),
-                            darkAction: true,
-                          ),
-                        ),
-                      ],
+                    padding: EdgeInsets.fromLTRB(
+                      isPhoneLayout(context) ? 12 : 24,
+                      isPhoneLayout(context) ? 12 : 18,
+                      isPhoneLayout(context) ? 12 : 24,
+                      12,
+                    ),
+                    child: _KitchenBoard(
+                      newTickets: _col(KitchenStatus.queued),
+                      preparingTickets: _col(KitchenStatus.preparing),
+                      readyTickets: _col(KitchenStatus.ready),
+                      alertMinutes: _alertMinutes,
+                      now: _now,
+                      onStart: (o) => _patch(o, KitchenStatus.preparing),
+                      onReady: (o) => _patch(o, KitchenStatus.ready),
+                      onBump: (o) => _patch(o, KitchenStatus.served),
                     ),
                   ),
           ),
           Container(
             height: 44,
-            padding: const EdgeInsets.symmetric(horizontal: 24),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
             decoration: BoxDecoration(
               border: Border(top: BorderSide(color: Colors.white.withValues(alpha: 0.1))),
             ),
             child: Row(
               children: [
-                Text(
-                  'Red header means over $_alertMinutes minutes',
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 13,
-                    color: Colors.white.withValues(alpha: 0.75),
+                Flexible(
+                  child: Text(
+                    'Red header means over $_alertMinutes minutes',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 13,
+                      color: Colors.white.withValues(alpha: 0.75),
+                    ),
                   ),
                 ),
-                const Spacer(),
-                Text(
-                  offline ? 'Reconnecting…' : 'Connected to counter PC over LAN',
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 13,
-                    color: Colors.white.withValues(alpha: 0.75),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    offline ? 'Reconnecting…' : 'Connected to counter PC over LAN',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 13,
+                      color: Colors.white.withValues(alpha: 0.75),
+                    ),
                   ),
                 ),
                 if (_error != null) ...[
-                  const SizedBox(width: 12),
-                  Text(
-                    _error!,
-                    style: const TextStyle(fontSize: 12, color: Color(0xFFFFB4A8)),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      _error!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12, color: Color(0xFFFFB4A8)),
+                    ),
                   ),
                 ],
               ],
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _KitchenBoard extends StatelessWidget {
+  const _KitchenBoard({
+    required this.newTickets,
+    required this.preparingTickets,
+    required this.readyTickets,
+    required this.alertMinutes,
+    required this.now,
+    required this.onStart,
+    required this.onReady,
+    required this.onBump,
+  });
+
+  final List<Order> newTickets;
+  final List<Order> preparingTickets;
+  final List<Order> readyTickets;
+  final int alertMinutes;
+  final DateTime now;
+  final ValueChanged<Order> onStart;
+  final ValueChanged<Order> onReady;
+  final ValueChanged<Order> onBump;
+
+  @override
+  Widget build(BuildContext context) {
+    final columns = [
+      _Column(
+        title: 'New',
+        tickets: newTickets,
+        alertMinutes: alertMinutes,
+        now: now,
+        onAction: onStart,
+        actionLabel: 'Start cooking',
+        accent: const Color(0xFF2B4C7E),
+      ),
+      _Column(
+        title: 'Preparing',
+        tickets: preparingTickets,
+        alertMinutes: alertMinutes,
+        now: now,
+        onAction: onReady,
+        actionLabel: 'Mark ready',
+        accent: const Color(0xFF7A4A12),
+        overdueAccent: const Color(0xFF8A2A1A),
+      ),
+      _Column(
+        title: 'Ready',
+        tickets: readyTickets,
+        alertMinutes: alertMinutes,
+        now: now,
+        onAction: onBump,
+        actionLabel: 'Bump, picked up',
+        accent: const Color(0xFF1E5A3E),
+        darkAction: true,
+      ),
+    ];
+
+    if (isKitchenBoardWide(context)) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < columns.length; i++) ...[
+            if (i > 0) const SizedBox(width: 18),
+            Expanded(child: columns[i]),
+          ],
+        ],
+      );
+    }
+
+    // Phone / narrow Windows: swipeable columns with tab labels.
+    return DefaultTabController(
+      length: 3,
+      child: Column(
+        children: [
+          TabBar(
+            labelColor: Colors.white,
+            unselectedLabelColor: Colors.white54,
+            indicatorColor: TsColors.accent,
+            tabs: [
+              Tab(text: 'New (${newTickets.length})'),
+              Tab(text: 'Cooking (${preparingTickets.length})'),
+              Tab(text: 'Ready (${readyTickets.length})'),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Expanded(
+            child: TabBarView(children: columns),
           ),
         ],
       ),
@@ -287,11 +375,12 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final compact = isPhoneLayout(context);
     return GestureDetector(
       onLongPress: onLongPress,
       child: Container(
-        height: 64,
-        padding: const EdgeInsets.symmetric(horizontal: 24),
+        constraints: BoxConstraints(minHeight: compact ? 56 : 64),
+        padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 24, vertical: 8),
         decoration: BoxDecoration(
           border: Border(bottom: BorderSide(color: Colors.white.withValues(alpha: 0.1))),
         ),
@@ -306,39 +395,60 @@ class _Header extends StatelessWidget {
               ),
               child: const Icon(Icons.local_fire_department, color: Colors.white, size: 20),
             ),
-            const SizedBox(width: 12),
-            const Text(
-              'Kitchen display',
-              style: TextStyle(
-                fontFamily: 'SpaceGrotesk',
-                fontSize: 20,
-                fontWeight: FontWeight.w600,
-                color: Colors.white,
+            const SizedBox(width: 10),
+            Flexible(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    compact ? 'Kitchen' : 'Kitchen display',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'SpaceGrotesk',
+                      fontSize: compact ? 18 : 20,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                    ),
+                  ),
+                  Text(
+                    '$restaurant · ${station ?? 'All stations'}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 13,
+                      color: Colors.white.withValues(alpha: 0.75),
+                    ),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(width: 12),
-            Text(
-                '$restaurant · ${station ?? 'All stations'}',
-              style: TextStyle(
-                fontFamily: 'Inter',
-                fontSize: 14,
-                color: Colors.white.withValues(alpha: 0.75),
-              ),
-            ),
-            const Spacer(),
-            _StationChip(label: 'All', selected: station == null, onTap: () => onStation(null)),
-            for (final s in stations) ...[
-              const SizedBox(width: 8),
-              _StationChip(label: s, selected: station == s, onTap: () => onStation(s)),
-            ],
-            const SizedBox(width: 16),
-            Text(
-              clock,
-              style: const TextStyle(
-                fontFamily: 'SpaceGrotesk',
-                fontSize: 22,
-                fontWeight: FontWeight.w600,
-                color: Colors.white,
+            const SizedBox(width: 8),
+            Flexible(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                reverse: true,
+                child: Row(
+                  children: [
+                    _StationChip(label: 'All', selected: station == null, onTap: () => onStation(null)),
+                    for (final s in stations) ...[
+                      const SizedBox(width: 8),
+                      _StationChip(label: s, selected: station == s, onTap: () => onStation(s)),
+                    ],
+                    const SizedBox(width: 12),
+                    Text(
+                      clock,
+                      style: TextStyle(
+                        fontFamily: 'SpaceGrotesk',
+                        fontSize: compact ? 18 : 22,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],

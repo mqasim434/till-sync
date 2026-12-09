@@ -40,7 +40,9 @@ String messageFromDio(DioException e) {
   if (e.type == DioExceptionType.receiveTimeout || e.type == DioExceptionType.sendTimeout) {
     return 'Print timed out waiting for the host/printer. Check the Windows default printer is POS-80 (or your thermal) and not stuck, then try again.';
   }
-  if (e.response?.statusCode == 409) return 'That SKU is already in use';
+  if (e.response?.statusCode == 409) {
+    return 'That name is already in use';
+  }
   if (e.response?.statusCode == 404) {
     return 'Not found on host (update server/dist, restart host, or wait for the order to sync)';
   }
@@ -505,9 +507,13 @@ class ApiClient {
   }
 
   Future<List<StaffUser>> fetchUsers() async {
-    final res = await _dio.get<Map<String, dynamic>>('/api/users');
-    final list = res.data?['users'] as List<dynamic>? ?? [];
-    return list.map((e) => StaffUser.fromJson(e as Map<String, dynamic>)).toList();
+    try {
+      final res = await _dio.get<Map<String, dynamic>>('/api/users');
+      final list = res.data?['users'] as List<dynamic>? ?? [];
+      return list.map((e) => StaffUser.fromJson(e as Map<String, dynamic>)).toList();
+    } on DioException catch (e) {
+      throw apiExceptionFromDio(e);
+    }
   }
 
   Future<StaffUser> createWaiter({required String name, required String pin}) async {
@@ -519,16 +525,24 @@ class ApiClient {
     required String pin,
     required UserRole role,
   }) async {
-    final res = await _dio.post<Map<String, dynamic>>(
-      '/api/users',
-      data: {'name': name, 'pin': pin, 'role': role.name},
-    );
-    return StaffUser.fromJson(res.data?['user'] as Map<String, dynamic>);
+    try {
+      final res = await _dio.post<Map<String, dynamic>>(
+        '/api/users',
+        data: {'name': name, 'pin': pin, 'role': role.name},
+      );
+      return StaffUser.fromJson(res.data?['user'] as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw apiExceptionFromDio(e);
+    }
   }
 
   Future<StaffUser> patchUser(String id, Map<String, dynamic> body) async {
-    final res = await _dio.patch<Map<String, dynamic>>('/api/users/$id', data: body);
-    return StaffUser.fromJson(res.data?['user'] as Map<String, dynamic>);
+    try {
+      final res = await _dio.patch<Map<String, dynamic>>('/api/users/$id', data: body);
+      return StaffUser.fromJson(res.data?['user'] as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw apiExceptionFromDio(e);
+    }
   }
 
   Future<AnalyticsSummary> fetchAnalytics({required String from, required String to}) async {

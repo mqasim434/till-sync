@@ -283,8 +283,12 @@ class TsSize {
 
   static const launcherTile = 84.0;
   static const launcherIcon = 38.0;
+  /// Larger tiles when the admin window is maximised / full desktop.
+  static const launcherTileMax = 104.0;
+  static const launcherIconMax = 46.0;
   static const launcherColumns = 6;
   static const launcherColumnsCompact = 5;
+  static const launcherColumnsMax = 7;
   static const launcherRowGap = 16.0;
 
   static const dockTile = 52.0;
@@ -307,6 +311,12 @@ class TsBreak {
 
   /// Waiter menu product grid: 2 → 3 columns.
   static const menuGrid = 900.0;
+
+  /// Kitchen KDS: tabbed columns below this, 3-up board above.
+  static const kdsColumns = 900.0;
+
+  /// Hall display: stack preparing/ready boards below this width.
+  static const displaySplit = 800.0;
 }
 
 /// True for phone-class devices in any orientation.
@@ -316,3 +326,28 @@ bool isPhoneLayout(BuildContext context) =>
 /// Wide enough for orders list + detail panes without squeeze.
 bool isComfortableMasterDetail(BuildContext context) =>
     MediaQuery.sizeOf(context).width >= TsBreak.masterDetail;
+
+/// Kitchen display can show New / Preparing / Ready side by side.
+bool isKitchenBoardWide(BuildContext context) =>
+    MediaQuery.sizeOf(context).width >= TsBreak.kdsColumns;
+
+/// Hall display can show preparing + ready boards side by side.
+bool isHallDisplayWide(BuildContext context) =>
+    MediaQuery.sizeOf(context).width >= TsBreak.displaySplit;
+
+/// Adaptive grid columns for hall-display number tiles.
+int hallDisplayGridColumns(double width) {
+  if (width < 520) return 2;
+  if (width < 900) return 3;
+  if (width < 1400) return 4;
+  return 5;
+}
+
+/// Scale factor for display typography (phone → Windows TV/desktop).
+double displayTypeScale(BuildContext context) {
+  final w = MediaQuery.sizeOf(context).width;
+  if (w < 600) return 0.72;
+  if (w < 900) return 0.88;
+  if (w < 1400) return 1.0;
+  return 1.15;
+}

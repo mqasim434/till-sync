@@ -190,53 +190,85 @@ class _HallDisplayScreenState extends ConsumerState<HallDisplayScreen> {
   @override
   Widget build(BuildContext context) {
     final clock = DateFormat('HH:mm').format(_now);
+    final scale = displayTypeScale(context);
+    final pad = isPhoneLayout(context) ? 16.0 : 36.0;
+    final wide = isHallDisplayWide(context);
 
     return Scaffold(
       backgroundColor: TsColors.kdsBg,
       body: TillWallpaper(
         child: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(36, 24, 36, 20),
+            padding: EdgeInsets.fromLTRB(pad, pad * 0.7, pad, pad * 0.55),
             child: Column(
               children: [
                 _Header(
                   restaurant: _queue.restaurantName,
                   clock: clock,
                   reconnecting: _reconnecting,
+                  scale: scale,
                 ),
-                const SizedBox(height: 20),
+                SizedBox(height: 12 * scale),
                 Expanded(
                   child: _loading
                       ? const Center(
                           child: CircularProgressIndicator(color: TsColors.accent),
                         )
-                      : Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(
-                              child: _ColumnBoard(
-                                title: 'Now preparing',
-                                items: _queue.preparing,
-                                accentReady: false,
-                                highlightNo: null,
-                                typeLabel: _typeLabel,
-                              ),
+                      : wide
+                          ? Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Expanded(
+                                  child: _ColumnBoard(
+                                    title: 'Now preparing',
+                                    items: _queue.preparing,
+                                    accentReady: false,
+                                    highlightNo: null,
+                                    typeLabel: _typeLabel,
+                                    scale: scale,
+                                  ),
+                                ),
+                                SizedBox(width: 16 * scale),
+                                Expanded(
+                                  child: _ColumnBoard(
+                                    title: 'Ready to collect',
+                                    items: _queue.ready,
+                                    accentReady: true,
+                                    highlightNo: _highlightNo,
+                                    typeLabel: _typeLabel,
+                                    scale: scale,
+                                  ),
+                                ),
+                              ],
+                            )
+                          : Column(
+                              children: [
+                                Expanded(
+                                  child: _ColumnBoard(
+                                    title: 'Now preparing',
+                                    items: _queue.preparing,
+                                    accentReady: false,
+                                    highlightNo: null,
+                                    typeLabel: _typeLabel,
+                                    scale: scale,
+                                  ),
+                                ),
+                                SizedBox(height: 12 * scale),
+                                Expanded(
+                                  child: _ColumnBoard(
+                                    title: 'Ready to collect',
+                                    items: _queue.ready,
+                                    accentReady: true,
+                                    highlightNo: _highlightNo,
+                                    typeLabel: _typeLabel,
+                                    scale: scale,
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: 24),
-                            Expanded(
-                              child: _ColumnBoard(
-                                title: 'Ready to collect',
-                                items: _queue.ready,
-                                accentReady: true,
-                                highlightNo: _highlightNo,
-                                typeLabel: _typeLabel,
-                              ),
-                            ),
-                          ],
-                        ),
                 ),
-                const SizedBox(height: 16),
-                _Footer(message: _queue.message, clock: clock),
+                SizedBox(height: 12 * scale),
+                _Footer(message: _queue.message, clock: clock, scale: scale),
               ],
             ),
           ),
@@ -251,33 +283,36 @@ class _Header extends StatelessWidget {
     required this.restaurant,
     required this.clock,
     required this.reconnecting,
+    required this.scale,
   });
 
   final String restaurant;
   final String clock;
   final bool reconnecting;
+  final double scale;
 
   @override
   Widget build(BuildContext context) {
+    final logo = 56.0 * scale.clamp(0.75, 1.2);
     return Row(
       children: [
         ClipRRect(
           borderRadius: BorderRadius.circular(12),
           child: Image.asset(
             'assets/logo.png',
-            width: 56,
-            height: 56,
+            width: logo,
+            height: logo,
             fit: BoxFit.cover,
             errorBuilder: (_, __, ___) => Container(
-              width: 56,
-              height: 56,
+              width: logo,
+              height: logo,
               color: TsColors.accent,
               alignment: Alignment.center,
-              child: const Text(
+              child: Text(
                 'T',
                 style: TextStyle(
                   fontFamily: 'Inter',
-                  fontSize: 28,
+                  fontSize: 28 * scale,
                   fontWeight: FontWeight.w800,
                   color: TsColors.onAccent,
                 ),
@@ -285,13 +320,13 @@ class _Header extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(width: 16),
+        SizedBox(width: 12 * scale),
         Expanded(
           child: Text(
             restaurant,
-            style: const TextStyle(
+            style: TextStyle(
               fontFamily: 'Inter',
-              fontSize: 40,
+              fontSize: 40 * scale,
               fontWeight: FontWeight.w800,
               color: Colors.white,
               letterSpacing: -0.5,
@@ -301,18 +336,18 @@ class _Header extends StatelessWidget {
         ),
         if (reconnecting)
           Container(
-            margin: const EdgeInsets.only(right: 16),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            margin: EdgeInsets.only(right: 12 * scale),
+            padding: EdgeInsets.symmetric(horizontal: 12 * scale, vertical: 6 * scale),
             decoration: BoxDecoration(
               color: const Color(0x33F2A541),
               borderRadius: BorderRadius.circular(999),
               border: Border.all(color: TsColors.accent.withValues(alpha: 0.5)),
             ),
-            child: const Text(
+            child: Text(
               'Reconnecting',
               style: TextStyle(
                 fontFamily: 'Inter',
-                fontSize: 14,
+                fontSize: 14 * scale,
                 fontWeight: FontWeight.w600,
                 color: TsColors.accent,
               ),
@@ -320,12 +355,12 @@ class _Header extends StatelessWidget {
           ),
         Text(
           clock,
-          style: const TextStyle(
+          style: TextStyle(
             fontFamily: 'Inter',
-            fontSize: 32,
+            fontSize: 32 * scale,
             fontWeight: FontWeight.w600,
             color: Colors.white70,
-            fontFeatures: [FontFeature.tabularFigures()],
+            fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
       ],
@@ -340,6 +375,7 @@ class _ColumnBoard extends StatelessWidget {
     required this.accentReady,
     required this.highlightNo,
     required this.typeLabel,
+    required this.scale,
   });
 
   final String title;
@@ -347,108 +383,119 @@ class _ColumnBoard extends StatelessWidget {
   final bool accentReady;
   final int? highlightNo;
   final String Function(String) typeLabel;
+  final double scale;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
-      decoration: BoxDecoration(
-        color: const Color(0x3308181A),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: TsColors.glassBorder),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            title,
-            style: TextStyle(
-              fontFamily: 'Inter',
-              fontSize: 28,
-              fontWeight: FontWeight.w700,
-              color: accentReady ? TsColors.accent : Colors.white,
-            ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cols = hallDisplayGridColumns(constraints.maxWidth);
+        return Container(
+          padding: EdgeInsets.fromLTRB(16 * scale, 14 * scale, 16 * scale, 14 * scale),
+          decoration: BoxDecoration(
+            color: const Color(0x3308181A),
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: TsColors.glassBorder),
           ),
-          const SizedBox(height: 12),
-          Expanded(
-            child: items.isEmpty
-                ? Center(
-                    child: Text(
-                      accentReady ? 'Waiting for ready orders' : 'Kitchen is clear',
-                      style: TextStyle(
-                        fontFamily: 'Inter',
-                        fontSize: 20,
-                        color: Colors.white.withValues(alpha: 0.4),
-                      ),
-                    ),
-                  )
-                : GridView.builder(
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 3,
-                      mainAxisSpacing: 16,
-                      crossAxisSpacing: 16,
-                      childAspectRatio: 1.15,
-                    ),
-                    itemCount: items.length,
-                    itemBuilder: (context, i) {
-                      final item = items[i];
-                      final highlight =
-                          accentReady && highlightNo == item.displayNo;
-                      return AnimatedContainer(
-                        duration: const Duration(milliseconds: 350),
-                        decoration: BoxDecoration(
-                          color: highlight
-                              ? TsColors.accent.withValues(alpha: 0.22)
-                              : const Color(0x22FFFFFF),
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(
-                            color: highlight
-                                ? TsColors.accent
-                                : Colors.white.withValues(alpha: 0.12),
-                            width: highlight ? 2.5 : 1,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                title,
+                style: TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 28 * scale,
+                  fontWeight: FontWeight.w700,
+                  color: accentReady ? TsColors.accent : Colors.white,
+                ),
+              ),
+              SizedBox(height: 10 * scale),
+              Expanded(
+                child: items.isEmpty
+                    ? Center(
+                        child: Text(
+                          accentReady ? 'Waiting for ready orders' : 'Kitchen is clear',
+                          style: TextStyle(
+                            fontFamily: 'Inter',
+                            fontSize: 20 * scale,
+                            color: Colors.white.withValues(alpha: 0.4),
                           ),
                         ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              '${item.displayNo}',
-                              style: TextStyle(
-                                fontFamily: 'Inter',
-                                fontSize: 64,
-                                fontWeight: FontWeight.w800,
-                                height: 1,
-                                color: accentReady ? TsColors.accent : Colors.white,
-                                fontFeatures: const [FontFeature.tabularFigures()],
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              typeLabel(item.orderType),
-                              style: TextStyle(
-                                fontFamily: 'Inter',
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
-                                color: Colors.white.withValues(alpha: 0.65),
-                              ),
-                            ),
-                          ],
+                      )
+                    : GridView.builder(
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: cols,
+                          mainAxisSpacing: 12 * scale,
+                          crossAxisSpacing: 12 * scale,
+                          childAspectRatio: 1.1,
                         ),
-                      );
-                    },
-                  ),
+                        itemCount: items.length,
+                        itemBuilder: (context, i) {
+                          final item = items[i];
+                          final highlight =
+                              accentReady && highlightNo == item.displayNo;
+                          return AnimatedContainer(
+                            duration: const Duration(milliseconds: 350),
+                            decoration: BoxDecoration(
+                              color: highlight
+                                  ? TsColors.accent.withValues(alpha: 0.22)
+                                  : const Color(0x22FFFFFF),
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(
+                                color: highlight
+                                    ? TsColors.accent
+                                    : Colors.white.withValues(alpha: 0.12),
+                                width: highlight ? 2.5 : 1,
+                              ),
+                            ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  '${item.displayNo}',
+                                  style: TextStyle(
+                                    fontFamily: 'Inter',
+                                    fontSize: (cols >= 4 ? 48 : 64) * scale,
+                                    fontWeight: FontWeight.w800,
+                                    height: 1,
+                                    color: accentReady ? TsColors.accent : Colors.white,
+                                    fontFeatures: const [FontFeature.tabularFigures()],
+                                  ),
+                                ),
+                                SizedBox(height: 4 * scale),
+                                Text(
+                                  typeLabel(item.orderType),
+                                  style: TextStyle(
+                                    fontFamily: 'Inter',
+                                    fontSize: 14 * scale,
+                                    fontWeight: FontWeight.w500,
+                                    color: Colors.white.withValues(alpha: 0.65),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
 
 class _Footer extends StatelessWidget {
-  const _Footer({required this.message, required this.clock});
+  const _Footer({
+    required this.message,
+    required this.clock,
+    required this.scale,
+  });
 
   final String message;
   final String clock;
+  final double scale;
 
   @override
   Widget build(BuildContext context) {
@@ -459,7 +506,7 @@ class _Footer extends StatelessWidget {
             message.isEmpty ? 'Please collect your order when ready' : message,
             style: TextStyle(
               fontFamily: 'Inter',
-              fontSize: 20,
+              fontSize: 20 * scale,
               color: Colors.white.withValues(alpha: 0.75),
             ),
             overflow: TextOverflow.ellipsis,
@@ -469,7 +516,7 @@ class _Footer extends StatelessWidget {
           clock,
           style: TextStyle(
             fontFamily: 'Inter',
-            fontSize: 18,
+            fontSize: 18 * scale,
             color: Colors.white.withValues(alpha: 0.45),
             fontFeatures: const [FontFeature.tabularFigures()],
           ),

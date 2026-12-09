@@ -71,9 +71,9 @@ async function main(): Promise<void> {
   }
 
   settings.set({
-    restaurant_name: 'Demo Restaurant',
+    restaurant_name: 'Lahore Spice House',
     contact_phone: '0300 0000000',
-    address: 'Main Bazaar',
+    address: 'Main Boulevard, Gulberg, Lahore',
     currency: 'PKR',
     hall_display_message: 'Please collect your order when ready',
     hall_display_show_minutes: 10,
@@ -106,20 +106,102 @@ async function main(): Promise<void> {
     });
   }
 
-  const catMains = categories.getByName('Mains') ?? categories.insert('Mains', 'grill');
-  const catDrinks = categories.getByName('Drinks') ?? categories.insert('Drinks', 'bar');
-  const catDessert =
-    categories.getByName('Desserts') ?? categories.insert('Desserts', 'pastry');
+  const ensureCat = (name: string, station: string) =>
+    categories.getByName(name) ?? categories.insert(name, station);
 
-  const menu: Array<{ name: string; price: number; category: string; stock: number }> = [
-    { name: 'Chicken Burger', price: 65000, category: catMains.name, stock: 40 },
-    { name: 'Beef Burger', price: 75000, category: catMains.name, stock: 35 },
-    { name: 'Caesar Salad', price: 55000, category: catMains.name, stock: 25 },
-    { name: 'Truffle Risotto', price: 120000, category: catMains.name, stock: 20 },
-    { name: 'House IPA', price: 45000, category: catDrinks.name, stock: 60 },
-    { name: 'Fresh Lime', price: 20000, category: catDrinks.name, stock: 80 },
-    { name: 'Cheesecake', price: 50000, category: catDessert.name, stock: 18 },
+  const catStarters = ensureCat('Starters', 'kitchen');
+  const catBbq = ensureCat('BBQ & Grill', 'grill');
+  const catKarahi = ensureCat('Karahi & Curries', 'karahi');
+  const catBiryani = ensureCat('Biryani & Rice', 'rice');
+  const catBreads = ensureCat('Tandoor Breads', 'tandoor');
+  const catChinese = ensureCat('Desi Chinese', 'wok');
+  const catSeafood = ensureCat('Seafood', 'grill');
+  const catSides = ensureCat('Sides & Extras', 'kitchen');
+  const catDrinks = ensureCat('Beverages', 'bar');
+  const catDessert = ensureCat('Desserts', 'pastry');
+
+  // price = paisa (Rs × 100). 50 Pakistani restaurant favourites.
+  const menu: Array<{
+    name: string;
+    price: number;
+    category: string;
+    stock: number;
+    description?: string;
+  }> = [
+    // Starters (5)
+    { name: 'Chicken Pakora', price: 45000, category: catStarters.name, stock: 60, description: 'Crispy spiced chicken fritters' },
+    { name: 'Vegetable Samosa (2 pcs)', price: 18000, category: catStarters.name, stock: 80 },
+    { name: 'Chicken Spring Roll (2 pcs)', price: 32000, category: catStarters.name, stock: 50 },
+    { name: 'Dahi Bhalla', price: 35000, category: catStarters.name, stock: 40 },
+    { name: 'Chaat Plate', price: 40000, category: catStarters.name, stock: 45, description: 'Papri chaat with chutneys' },
+
+    // BBQ & Grill (8)
+    { name: 'Chicken Tikka (4 pcs)', price: 65000, category: catBbq.name, stock: 50 },
+    { name: 'Malai Boti (6 pcs)', price: 72000, category: catBbq.name, stock: 45 },
+    { name: 'Beef Seekh Kebab (4 pcs)', price: 58000, category: catBbq.name, stock: 50 },
+    { name: 'Chicken Seekh Kebab (4 pcs)', price: 52000, category: catBbq.name, stock: 50 },
+    { name: 'Gola Kebab (4 pcs)', price: 68000, category: catBbq.name, stock: 40 },
+    { name: 'Chicken Bihari Boti', price: 78000, category: catBbq.name, stock: 40 },
+    { name: 'Mutton Chops (4 pcs)', price: 125000, category: catBbq.name, stock: 30 },
+    { name: 'BBQ Mixed Grill Platter', price: 189000, category: catBbq.name, stock: 25, description: 'Tikka, boti, seekh & wings' },
+
+    // Karahi & Curries (8)
+    { name: 'Chicken Karahi (full)', price: 165000, category: catKarahi.name, stock: 35 },
+    { name: 'Chicken Karahi (half)', price: 90000, category: catKarahi.name, stock: 40 },
+    { name: 'Mutton Karahi (full)', price: 245000, category: catKarahi.name, stock: 25 },
+    { name: 'Mutton Karahi (half)', price: 135000, category: catKarahi.name, stock: 30 },
+    { name: 'Chicken Handi', price: 145000, category: catKarahi.name, stock: 35 },
+    { name: 'Butter Chicken', price: 98000, category: catKarahi.name, stock: 40 },
+    { name: 'Chicken White Karahi', price: 155000, category: catKarahi.name, stock: 30 },
+    { name: 'Dal Mash Special', price: 55000, category: catKarahi.name, stock: 45 },
+
+    // Biryani & Rice (6)
+    { name: 'Chicken Biryani', price: 48000, category: catBiryani.name, stock: 70 },
+    { name: 'Beef Biryani', price: 55000, category: catBiryani.name, stock: 60 },
+    { name: 'Mutton Biryani', price: 72000, category: catBiryani.name, stock: 45 },
+    { name: 'Vegetable Biryani', price: 38000, category: catBiryani.name, stock: 50 },
+    { name: 'Chicken Pulao', price: 42000, category: catBiryani.name, stock: 55 },
+    { name: 'Plain Rice', price: 18000, category: catBiryani.name, stock: 80 },
+
+    // Tandoor Breads (5)
+    { name: 'Plain Naan', price: 5000, category: catBreads.name, stock: 120 },
+    { name: 'Garlic Naan', price: 8000, category: catBreads.name, stock: 100 },
+    { name: 'Rogni Naan', price: 7000, category: catBreads.name, stock: 100 },
+    { name: 'Tandoori Roti', price: 4000, category: catBreads.name, stock: 120 },
+    { name: 'Kashmiri Naan', price: 12000, category: catBreads.name, stock: 60 },
+
+    // Desi Chinese (5)
+    { name: 'Chicken Chow Mein', price: 55000, category: catChinese.name, stock: 45 },
+    { name: 'Chicken Manchurian', price: 62000, category: catChinese.name, stock: 40 },
+    { name: 'Chicken Chilli Dry', price: 68000, category: catChinese.name, stock: 40 },
+    { name: 'Vegetable Fried Rice', price: 42000, category: catChinese.name, stock: 50 },
+    { name: 'Chicken Corn Soup', price: 35000, category: catChinese.name, stock: 55 },
+
+    // Seafood (3)
+    { name: 'Fish Tikka (4 pcs)', price: 85000, category: catSeafood.name, stock: 30 },
+    { name: 'Masala Fish Fry', price: 95000, category: catSeafood.name, stock: 25 },
+    { name: 'Prawn Karahi', price: 175000, category: catSeafood.name, stock: 20 },
+
+    // Sides & Extras (3)
+    { name: 'Raita', price: 12000, category: catSides.name, stock: 80 },
+    { name: 'Fresh Salad', price: 15000, category: catSides.name, stock: 70 },
+    { name: 'Mint Chutney', price: 8000, category: catSides.name, stock: 90 },
+
+    // Beverages (5)
+    { name: 'Fresh Lime Soda', price: 18000, category: catDrinks.name, stock: 90 },
+    { name: 'Kashmiri Chai', price: 15000, category: catDrinks.name, stock: 70 },
+    { name: 'Lassi (sweet)', price: 22000, category: catDrinks.name, stock: 60 },
+    { name: 'Lassi (salty)', price: 22000, category: catDrinks.name, stock: 60 },
+    { name: 'Soft Drink (regular)', price: 10000, category: catDrinks.name, stock: 100 },
+
+    // Desserts (2) — total 50
+    { name: 'Gulab Jamun (2 pcs)', price: 25000, category: catDessert.name, stock: 50 },
+    { name: 'Kheer', price: 28000, category: catDessert.name, stock: 40 },
   ];
+
+  if (menu.length !== 50) {
+    throw new Error(`Expected 50 menu items, got ${menu.length}`);
+  }
 
   const productRows = menu.map((item) => {
     const existing = products.list().find((p) => p.name === item.name);
@@ -131,7 +213,7 @@ async function main(): Promise<void> {
       price_cents: item.price,
       stock_qty: item.stock,
       category: item.category,
-      description: null,
+      description: item.description ?? null,
       image_url: null,
       available: 1,
       track_qty: 1,
