@@ -571,7 +571,10 @@ export const categories = {
 export const products = {
   list(): Product[] {
     return db
-      .prepare('SELECT * FROM products WHERE deleted = 0 ORDER BY updated_at ASC, name ASC')
+      .prepare(
+        `SELECT * FROM products WHERE deleted = 0
+         ORDER BY category COLLATE NOCASE ASC, name COLLATE NOCASE ASC`,
+      )
       .all() as Product[];
   },
 

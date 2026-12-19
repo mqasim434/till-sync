@@ -169,7 +169,7 @@ class _KitchenDisplayScreenState extends ConsumerState<KitchenDisplayScreen> {
               setState(() => _station = s);
               unawaited(_refreshTickets());
             },
-            onLongPress: _confirmSignOut,
+            onSignOut: _confirmSignOut,
           ),
           if (offline)
             Container(
@@ -363,7 +363,7 @@ class _Header extends StatelessWidget {
     required this.stations,
     required this.clock,
     required this.onStation,
-    required this.onLongPress,
+    required this.onSignOut,
   });
 
   final String restaurant;
@@ -371,88 +371,95 @@ class _Header extends StatelessWidget {
   final List<String> stations;
   final String clock;
   final ValueChanged<String?> onStation;
-  final VoidCallback onLongPress;
+  final VoidCallback onSignOut;
 
   @override
   Widget build(BuildContext context) {
     final compact = isPhoneLayout(context);
-    return GestureDetector(
-      onLongPress: onLongPress,
-      child: Container(
-        constraints: BoxConstraints(minHeight: compact ? 56 : 64),
-        padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 24, vertical: 8),
-        decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: Colors.white.withValues(alpha: 0.1))),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: TsModules.kitchen,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: const Icon(Icons.local_fire_department, color: Colors.white, size: 20),
+    return Container(
+      constraints: BoxConstraints(minHeight: compact ? 56 : 64),
+      padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 24, vertical: 8),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: Colors.white.withValues(alpha: 0.1))),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: TsModules.kitchen,
+              borderRadius: BorderRadius.circular(10),
             ),
-            const SizedBox(width: 10),
-            Flexible(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
+            child: const Icon(Icons.local_fire_department, color: Colors.white, size: 20),
+          ),
+          const SizedBox(width: 10),
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  compact ? 'Kitchen' : 'Kitchen display',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: 'SpaceGrotesk',
+                    fontSize: compact ? 18 : 20,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+                Text(
+                  '$restaurant · ${station ?? 'All stations'}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 13,
+                    color: Colors.white.withValues(alpha: 0.75),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              reverse: true,
+              child: Row(
                 children: [
+                  _StationChip(label: 'All', selected: station == null, onTap: () => onStation(null)),
+                  for (final s in stations) ...[
+                    const SizedBox(width: 8),
+                    _StationChip(label: s, selected: station == s, onTap: () => onStation(s)),
+                  ],
+                  const SizedBox(width: 12),
                   Text(
-                    compact ? 'Kitchen' : 'Kitchen display',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    clock,
                     style: TextStyle(
                       fontFamily: 'SpaceGrotesk',
-                      fontSize: compact ? 18 : 20,
+                      fontSize: compact ? 18 : 22,
                       fontWeight: FontWeight.w600,
                       color: Colors.white,
-                    ),
-                  ),
-                  Text(
-                    '$restaurant · ${station ?? 'All stations'}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 13,
-                      color: Colors.white.withValues(alpha: 0.75),
                     ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(width: 8),
-            Flexible(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                reverse: true,
-                child: Row(
-                  children: [
-                    _StationChip(label: 'All', selected: station == null, onTap: () => onStation(null)),
-                    for (final s in stations) ...[
-                      const SizedBox(width: 8),
-                      _StationChip(label: s, selected: station == s, onTap: () => onStation(s)),
-                    ],
-                    const SizedBox(width: 12),
-                    Text(
-                      clock,
-                      style: TextStyle(
-                        fontFamily: 'SpaceGrotesk',
-                        fontSize: compact ? 18 : 22,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+          ),
+          const SizedBox(width: 4),
+          IconButton(
+            tooltip: 'Sign out',
+            onPressed: onSignOut,
+            icon: Icon(
+              Icons.logout_rounded,
+              color: Colors.white.withValues(alpha: 0.85),
             ),
-          ],
-        ),
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+          ),
+        ],
       ),
     );
   }

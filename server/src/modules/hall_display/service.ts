@@ -10,6 +10,9 @@ const CODE_TTL_MS = 10 * 60 * 1000;
 export type DisplayQueueItem = {
   display_no: number;
   order_type: string;
+  /** Customer / guest name (orders.note). Never includes prices or product lines. */
+  customer_name: string | null;
+  table_number: string | null;
   ready_at?: string | null;
 };
 
@@ -139,41 +142,55 @@ export function getDisplayQueue(): DisplayQueue {
   const cfg = settings.get();
   const showMinutes = cfg.hall_display_show_minutes;
   const cutoff = new Date(Date.now() - showMinutes * 60_000).toISOString();
-  const dayKey = todayKey();
+  // Include yesterday so late-night tickets still show after midnight
+  // (same idea as kitchen's open-ticket window).
+  const fromDay = (() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    return todayKey(d);
+  })();
 
   const rows = db
     .prepare(
-      `SELECT display_no, order_type, kitchen_status, kitchen_ready_at
+      `SELECT display_no, order_type, kitchen_status, kitchen_ready_at, note, table_number
        FROM orders
        WHERE status != 'cancelled'
-         AND day_key = ?
+         AND (day_key IS NULL OR day_key >= ?)
          AND display_no IS NOT NULL
          AND COALESCE(kitchen_status, 'queued') IN ('preparing', 'ready')
        ORDER BY
          CASE WHEN kitchen_status = 'ready' THEN 0 ELSE 1 END,
          COALESCE(kitchen_ready_at, created_at) DESC`,
     )
-    .all(dayKey) as Array<{
+    .all(fromDay) as Array<{
     display_no: number;
     order_type: string;
     kitchen_status: string;
     kitchen_ready_at: string | null;
+    note: string | null;
+    table_number: string | null;
   }>;
 
   const preparing: DisplayQueueItem[] = [];
   const ready: DisplayQueueItem[] = [];
 
   for (const row of rows) {
+    const customerName = row.note?.trim() ? row.note.trim() : null;
+    const tableNumber = row.table_number?.trim() ? row.table_number.trim() : null;
     if (row.kitchen_status === 'preparing') {
       preparing.push({
         display_no: row.display_no,
         order_type: row.order_type || 'dine_in',
+        customer_name: customerName,
+        table_number: tableNumber,
       });
     } else if (row.kitchen_status === 'ready') {
       if (row.kitchen_ready_at && row.kitchen_ready_at < cutoff) continue;
       ready.push({
         display_no: row.display_no,
         order_type: row.order_type || 'dine_in',
+        customer_name: customerName,
+        table_number: tableNumber,
         ready_at: row.kitchen_ready_at,
       });
     }

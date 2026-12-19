@@ -113,8 +113,15 @@ class _HallDisplayScreenState extends ConsumerState<HallDisplayScreen> {
         _offlineSince = null;
         _reconnecting = false;
       });
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
+      // DB wipe / host rebuild invalidates the stored display token — force re-pair
+      // instead of sitting on empty boards forever.
+      if (e is ApiException && e.statusCode == 401) {
+        await ref.read(sessionProvider.notifier).clearDisplayToken();
+        ref.read(apiClientProvider).setDisplayToken(null);
+        return;
+      }
       _offlineSince ??= DateTime.now();
       setState(() => _loading = false);
       _updateReconnectingFlag();
@@ -387,101 +394,219 @@ class _ColumnBoard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final cols = hallDisplayGridColumns(constraints.maxWidth);
-        return Container(
-          padding: EdgeInsets.fromLTRB(16 * scale, 14 * scale, 16 * scale, 14 * scale),
-          decoration: BoxDecoration(
-            color: const Color(0x3308181A),
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: TsColors.glassBorder),
+    return Container(
+      padding: EdgeInsets.fromLTRB(16 * scale, 14 * scale, 16 * scale, 14 * scale),
+      decoration: BoxDecoration(
+        color: TsColors.wallBase.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: TsColors.glassBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              fontFamily: 'Inter',
+              fontSize: 28 * scale,
+              fontWeight: FontWeight.w700,
+              color: accentReady ? TsColors.accent : Colors.white,
+            ),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                title,
-                style: TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: 28 * scale,
-                  fontWeight: FontWeight.w700,
-                  color: accentReady ? TsColors.accent : Colors.white,
-                ),
-              ),
-              SizedBox(height: 10 * scale),
-              Expanded(
-                child: items.isEmpty
-                    ? Center(
-                        child: Text(
-                          accentReady ? 'Waiting for ready orders' : 'Kitchen is clear',
-                          style: TextStyle(
-                            fontFamily: 'Inter',
-                            fontSize: 20 * scale,
-                            color: Colors.white.withValues(alpha: 0.4),
-                          ),
-                        ),
-                      )
-                    : GridView.builder(
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: cols,
-                          mainAxisSpacing: 12 * scale,
-                          crossAxisSpacing: 12 * scale,
-                          childAspectRatio: 1.1,
-                        ),
-                        itemCount: items.length,
-                        itemBuilder: (context, i) {
-                          final item = items[i];
-                          final highlight =
-                              accentReady && highlightNo == item.displayNo;
-                          return AnimatedContainer(
-                            duration: const Duration(milliseconds: 350),
-                            decoration: BoxDecoration(
-                              color: highlight
-                                  ? TsColors.accent.withValues(alpha: 0.22)
-                                  : const Color(0x22FFFFFF),
-                              borderRadius: BorderRadius.circular(18),
-                              border: Border.all(
-                                color: highlight
-                                    ? TsColors.accent
-                                    : Colors.white.withValues(alpha: 0.12),
-                                width: highlight ? 2.5 : 1,
-                              ),
-                            ),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Text(
-                                  '${item.displayNo}',
-                                  style: TextStyle(
-                                    fontFamily: 'Inter',
-                                    fontSize: (cols >= 4 ? 48 : 64) * scale,
-                                    fontWeight: FontWeight.w800,
-                                    height: 1,
-                                    color: accentReady ? TsColors.accent : Colors.white,
-                                    fontFeatures: const [FontFeature.tabularFigures()],
-                                  ),
-                                ),
-                                SizedBox(height: 4 * scale),
-                                Text(
-                                  typeLabel(item.orderType),
-                                  style: TextStyle(
-                                    fontFamily: 'Inter',
-                                    fontSize: 14 * scale,
-                                    fontWeight: FontWeight.w500,
-                                    color: Colors.white.withValues(alpha: 0.65),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
+          SizedBox(height: 10 * scale),
+          Expanded(
+            child: items.isEmpty
+                ? Center(
+                    child: Text(
+                      accentReady ? 'Waiting for ready orders' : 'Kitchen is clear',
+                      style: TextStyle(
+                        fontFamily: 'Inter',
+                        fontSize: 20 * scale,
+                        color: Colors.white.withValues(alpha: 0.4),
                       ),
-              ),
-            ],
+                    ),
+                  )
+                : Column(
+                    children: [
+                      _QueueTableHeader(scale: scale, showReadyAt: accentReady),
+                      SizedBox(height: 6 * scale),
+                      Expanded(
+                        child: ListView.separated(
+                          itemCount: items.length,
+                          separatorBuilder: (_, __) => SizedBox(height: 6 * scale),
+                          itemBuilder: (context, i) {
+                            final item = items[i];
+                            final highlight =
+                                accentReady && highlightNo == item.displayNo;
+                            return _QueueTableRow(
+                              item: item,
+                              typeLabel: typeLabel(item.orderType),
+                              accentReady: accentReady,
+                              highlight: highlight,
+                              scale: scale,
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
           ),
-        );
-      },
+        ],
+      ),
+    );
+  }
+}
+
+class _QueueTableHeader extends StatelessWidget {
+  const _QueueTableHeader({
+    required this.scale,
+    required this.showReadyAt,
+  });
+
+  final double scale;
+  final bool showReadyAt;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = TextStyle(
+      fontFamily: 'Inter',
+      fontSize: 13 * scale,
+      fontWeight: FontWeight.w600,
+      letterSpacing: 0.4,
+      color: Colors.white.withValues(alpha: 0.45),
+    );
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: 14 * scale, vertical: 4 * scale),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 72 * scale,
+            child: Text('#', style: style),
+          ),
+          Expanded(flex: 3, child: Text('CUSTOMER', style: style)),
+          Expanded(flex: 2, child: Text('TYPE', style: style)),
+          Expanded(flex: 2, child: Text('TABLE', style: style)),
+          if (showReadyAt)
+            SizedBox(
+              width: 72 * scale,
+              child: Text('READY', style: style, textAlign: TextAlign.end),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _QueueTableRow extends StatelessWidget {
+  const _QueueTableRow({
+    required this.item,
+    required this.typeLabel,
+    required this.accentReady,
+    required this.highlight,
+    required this.scale,
+  });
+
+  final DisplayQueueItem item;
+  final String typeLabel;
+  final bool accentReady;
+  final bool highlight;
+  final double scale;
+
+  String _readyClock() {
+    final raw = item.readyAt;
+    if (raw == null || raw.isEmpty) return '—';
+    final parsed = DateTime.tryParse(raw)?.toLocal();
+    if (parsed == null) return '—';
+    return DateFormat('HH:mm').format(parsed);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final customer = (item.customerName ?? '').trim();
+    final table = (item.tableNumber ?? '').trim();
+    final numberStyle = TextStyle(
+      fontFamily: 'Inter',
+      fontSize: 28 * scale,
+      fontWeight: FontWeight.w800,
+      height: 1.1,
+      color: accentReady ? TsColors.accent : Colors.white,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final primaryStyle = TextStyle(
+      fontFamily: 'Inter',
+      fontSize: 20 * scale,
+      fontWeight: FontWeight.w600,
+      color: Colors.white,
+    );
+    final mutedStyle = TextStyle(
+      fontFamily: 'Inter',
+      fontSize: 16 * scale,
+      fontWeight: FontWeight.w500,
+      color: Colors.white.withValues(alpha: 0.65),
+    );
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 350),
+      constraints: BoxConstraints(minHeight: 56 * scale),
+      padding: EdgeInsets.symmetric(horizontal: 14 * scale, vertical: 10 * scale),
+      decoration: BoxDecoration(
+        color: highlight
+            ? TsColors.accent.withValues(alpha: 0.22)
+            : Colors.white.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: highlight
+              ? TsColors.accent
+              : TsColors.glassBorderSoft,
+          width: highlight ? 2 : 1,
+        ),
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 72 * scale,
+            child: Text('${item.displayNo}', style: numberStyle),
+          ),
+          Expanded(
+            flex: 3,
+            child: Text(
+              customer.isEmpty ? '—' : customer,
+              style: customer.isEmpty ? mutedStyle : primaryStyle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          Expanded(
+            flex: 2,
+            child: Text(
+              typeLabel,
+              style: mutedStyle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          Expanded(
+            flex: 2,
+            child: Text(
+              table.isEmpty ? '—' : table,
+              style: table.isEmpty ? mutedStyle : primaryStyle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          if (accentReady)
+            SizedBox(
+              width: 72 * scale,
+              child: Text(
+                _readyClock(),
+                style: mutedStyle.copyWith(
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+                textAlign: TextAlign.end,
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

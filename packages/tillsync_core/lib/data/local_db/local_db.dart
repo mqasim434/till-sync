@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
@@ -11,18 +12,60 @@ const _uuid = Uuid();
 /// Keep recent history locally; older closed orders are pruned on sync.
 const kLocalOrderRetainDays = 14;
 
+bool isSqliteBusyError(Object error) {
+  final text = '$error'.toLowerCase();
+  return text.contains('database is locked') ||
+      text.contains('sqliteexception(5)') ||
+      text.contains('sqlite_busy');
+}
+
 class LocalDb {
   LocalDb({AppDatabase? database}) : db = database ?? AppDatabase();
 
   final AppDatabase db;
+
+  /// Serialize writers so catch-up, WS, and screen refreshes do not open
+  /// overlapping Drift transactions against the same SQLite file.
+  Future<void> _writeChain = Future<void>.value();
+
+  Future<T> _serializedWrite<T>(Future<T> Function() action) {
+    final gate = Completer<T>();
+    // catchError keeps the chain alive after a failed write; otherwise every
+    // later writer hangs and sync looks "offline".
+    _writeChain = _writeChain.catchError((_) {}).then((_) async {
+      try {
+        final value = await action();
+        if (!gate.isCompleted) gate.complete(value);
+      } catch (e, st) {
+        if (!gate.isCompleted) gate.completeError(e, st);
+      }
+    }).catchError((_) {});
+    return gate.future;
+  }
+
+  Future<T> _withBusyRetry<T>(Future<T> Function() action, {int attempts = 4}) async {
+    Object? last;
+    for (var i = 0; i < attempts; i++) {
+      try {
+        return await action();
+      } catch (e) {
+        last = e;
+        if (!isSqliteBusyError(e) || i == attempts - 1) rethrow;
+        await Future<void>.delayed(Duration(milliseconds: 80 * (i + 1) * (i + 1)));
+      }
+    }
+    // Unreachable — loop either returns or rethrows.
+    throw last ?? StateError('write failed');
+  }
 
   Future<void> close() => db.close();
 
   Stream<List<models.Product>> watchProducts() {
     return (db.select(db.products)
           ..where((t) => t.deleted.equals(0))
+          // Name order stays stable when toggling availability (updated_at changes).
           ..orderBy([
-            (t) => OrderingTerm.asc(t.updatedAt),
+            (t) => OrderingTerm.asc(t.category),
             (t) => OrderingTerm.asc(t.name),
           ]))
         .watch()
@@ -33,7 +76,7 @@ class LocalDb {
     final rows = await (db.select(db.products)
           ..where((t) => t.deleted.equals(0))
           ..orderBy([
-            (t) => OrderingTerm.asc(t.updatedAt),
+            (t) => OrderingTerm.asc(t.category),
             (t) => OrderingTerm.asc(t.name),
           ]))
         .get();
@@ -165,21 +208,25 @@ class LocalDb {
         );
   }
 
-  Future<void> replaceCatalog(List<models.Product> products) async {
-    await db.transaction(() async {
-      final keep = {for (final product in products) product.id};
-      final existing = await db.select(db.products).get();
-      for (final row in existing) {
-        if (!keep.contains(row.id) && row.deleted == 0) {
-          await (db.update(db.products)..where((t) => t.id.equals(row.id))).write(
-            const ProductsCompanion(deleted: Value(1), available: Value(0)),
-          );
-        }
-      }
-      for (final product in products) {
-        await upsertProduct(product);
-      }
-    });
+  Future<void> replaceCatalog(List<models.Product> products) {
+    return _serializedWrite(
+      () => _withBusyRetry(() async {
+        await db.transaction(() async {
+          final keep = {for (final product in products) product.id};
+          final existing = await db.select(db.products).get();
+          for (final row in existing) {
+            if (!keep.contains(row.id) && row.deleted == 0) {
+              await (db.update(db.products)..where((t) => t.id.equals(row.id))).write(
+                const ProductsCompanion(deleted: Value(1), available: Value(0)),
+              );
+            }
+          }
+          for (final product in products) {
+            await upsertProduct(product);
+          }
+        });
+      }),
+    );
   }
 
   Future<void> deleteProduct(String productId) {
@@ -446,49 +493,150 @@ class LocalDb {
     return _orderWithItems(row);
   }
 
-  Future<void> upsertOrderFromHost(models.Order order) async {
-    await db.transaction(() async {
-      await db.into(db.orders).insertOnConflictUpdate(
-            OrdersCompanion(
-              id: Value(order.id),
-              placedByUserId: Value(order.placedByUserId),
-              tableNumber: Value(order.tableNumber),
-              tableId: Value(order.tableId),
-              status: Value(order.status),
-              totalCents: Value(order.totalCents),
-              serviceChargeCents: Value(order.serviceChargeCents),
-              note: Value(order.note),
-              createdAt: Value(order.createdAt),
-              cancelledAt: Value(order.cancelledAt),
-              cancelledByUserId: Value(order.cancelledByUserId),
-              syncedAt: Value(order.syncedAt),
-              printedAt: Value(order.printedAt),
-              source: Value(order.source.name),
-              orderType: Value(order.orderType.apiName),
-              paymentStatus: Value(order.paymentStatus.apiName),
-              paidAt: Value(order.paidAt),
-              displayNo: Value(order.displayNo),
-              kitchenStatus: Value(order.kitchenStatus.apiName),
-              kitchenStartedAt: Value(order.kitchenStartedAt),
-              kitchenReadyAt: Value(order.kitchenReadyAt),
-              kitchenServedAt: Value(order.kitchenServedAt),
+  Future<void> upsertOrderFromHost(models.Order order) {
+    return _serializedWrite(
+      () => _withBusyRetry(() async {
+        await db.transaction(() async {
+          // Host orders can arrive (WS / catch-up) before the catalog row exists
+          // locally. Satisfy order_items.product_id FK with a stub; later catalog
+          // sync overwrites with the real product.
+          await _ensureProductsForHostOrderItems(order.items);
+
+          await db.into(db.orders).insertOnConflictUpdate(
+                OrdersCompanion(
+                  id: Value(order.id),
+                  placedByUserId: Value(order.placedByUserId),
+                  tableNumber: Value(order.tableNumber),
+                  tableId: Value(order.tableId),
+                  status: Value(order.status),
+                  totalCents: Value(order.totalCents),
+                  serviceChargeCents: Value(order.serviceChargeCents),
+                  note: Value(order.note),
+                  createdAt: Value(order.createdAt),
+                  cancelledAt: Value(order.cancelledAt),
+                  cancelledByUserId: Value(order.cancelledByUserId),
+                  syncedAt: Value(order.syncedAt),
+                  printedAt: Value(order.printedAt),
+                  source: Value(order.source.name),
+                  orderType: Value(order.orderType.apiName),
+                  paymentStatus: Value(order.paymentStatus.apiName),
+                  paidAt: Value(order.paidAt),
+                  displayNo: Value(order.displayNo),
+                  kitchenStatus: Value(order.kitchenStatus.apiName),
+                  kitchenStartedAt: Value(order.kitchenStartedAt),
+                  kitchenReadyAt: Value(order.kitchenReadyAt),
+                  kitchenServedAt: Value(order.kitchenServedAt),
+                ),
+              );
+          // Replace items fully — edit/sync can change line ids, so upsert alone duplicates.
+          await (db.delete(db.orderItems)..where((t) => t.orderId.equals(order.id))).go();
+          for (final item in order.items) {
+            await db.into(db.orderItems).insert(
+                  OrderItemsCompanion(
+                    id: Value(item.id),
+                    orderId: Value(item.orderId),
+                    productId: Value(item.productId),
+                    qty: Value(item.qty),
+                    unitPriceCents: Value(item.unitPriceCents),
+                    variantName: Value(item.variantName),
+                  ),
+                );
+          }
+        });
+      }),
+    );
+  }
+
+  /// Bulk host catch-up: chunked transactions with yields so UI/health keep running.
+  Future<void> upsertOrdersFromHost(List<models.Order> orders, {int chunkSize = 25}) async {
+    if (orders.isEmpty) return;
+    for (var i = 0; i < orders.length; i += chunkSize) {
+      final chunk = orders.sublist(
+        i,
+        i + chunkSize > orders.length ? orders.length : i + chunkSize,
+      );
+      await _serializedWrite(
+        () => _withBusyRetry(() async {
+          await db.transaction(() async {
+            for (final order in chunk) {
+              await _ensureProductsForHostOrderItems(order.items);
+              await db.into(db.orders).insertOnConflictUpdate(
+                    OrdersCompanion(
+                      id: Value(order.id),
+                      placedByUserId: Value(order.placedByUserId),
+                      tableNumber: Value(order.tableNumber),
+                      tableId: Value(order.tableId),
+                      status: Value(order.status),
+                      totalCents: Value(order.totalCents),
+                      serviceChargeCents: Value(order.serviceChargeCents),
+                      note: Value(order.note),
+                      createdAt: Value(order.createdAt),
+                      cancelledAt: Value(order.cancelledAt),
+                      cancelledByUserId: Value(order.cancelledByUserId),
+                      syncedAt: Value(order.syncedAt),
+                      printedAt: Value(order.printedAt),
+                      source: Value(order.source.name),
+                      orderType: Value(order.orderType.apiName),
+                      paymentStatus: Value(order.paymentStatus.apiName),
+                      paidAt: Value(order.paidAt),
+                      displayNo: Value(order.displayNo),
+                      kitchenStatus: Value(order.kitchenStatus.apiName),
+                      kitchenStartedAt: Value(order.kitchenStartedAt),
+                      kitchenReadyAt: Value(order.kitchenReadyAt),
+                      kitchenServedAt: Value(order.kitchenServedAt),
+                    ),
+                  );
+              await (db.delete(db.orderItems)..where((t) => t.orderId.equals(order.id))).go();
+              for (final item in order.items) {
+                await db.into(db.orderItems).insert(
+                      OrderItemsCompanion(
+                        id: Value(item.id),
+                        orderId: Value(item.orderId),
+                        productId: Value(item.productId),
+                        qty: Value(item.qty),
+                        unitPriceCents: Value(item.unitPriceCents),
+                        variantName: Value(item.variantName),
+                      ),
+                    );
+              }
+            }
+          });
+        }),
+      );
+      // Let health / WS / UI frames run between chunks during large catch-ups.
+      await Future<void>.delayed(Duration.zero);
+    }
+  }
+
+  /// Insert placeholder products for any line item whose id is missing locally.
+  /// Does not overwrite an existing catalog row (including soft-deleted ones —
+  /// those still satisfy the FK).
+  Future<void> _ensureProductsForHostOrderItems(List<models.OrderItem> items) async {
+    final seen = <String>{};
+    final now = DateTime.now().toUtc().toIso8601String();
+    for (final item in items) {
+      final id = item.productId.trim();
+      if (id.isEmpty || !seen.add(id)) continue;
+      final existing = await (db.select(db.products)..where((t) => t.id.equals(id))).getSingleOrNull();
+      if (existing != null) continue;
+      final name = (item.productName ?? '').trim();
+      await db.into(db.products).insert(
+            ProductsCompanion(
+              id: Value(id),
+              name: Value(name.isEmpty ? 'Unknown item' : name),
+              priceCents: Value(item.unitPriceCents < 0 ? 0 : item.unitPriceCents),
+              stockQty: const Value(0),
+              category: const Value(null),
+              description: const Value(null),
+              imageUrl: const Value(null),
+              available: const Value(0),
+              trackQty: const Value(0),
+              variants: const Value(null),
+              deleted: const Value(0),
+              updatedAt: Value(now),
             ),
           );
-      // Replace items fully — edit/sync can change line ids, so upsert alone duplicates.
-      await (db.delete(db.orderItems)..where((t) => t.orderId.equals(order.id))).go();
-      for (final item in order.items) {
-        await db.into(db.orderItems).insert(
-              OrderItemsCompanion(
-                id: Value(item.id),
-                orderId: Value(item.orderId),
-                productId: Value(item.productId),
-                qty: Value(item.qty),
-                unitPriceCents: Value(item.unitPriceCents),
-                variantName: Value(item.variantName),
-              ),
-            );
-      }
-    });
+    }
   }
 
   Future<void> markOrderCancelled(models.Order order) {

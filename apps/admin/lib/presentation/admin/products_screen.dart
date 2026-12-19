@@ -135,7 +135,14 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
         _AvailabilityFilter.hidden => !p.available,
       };
       return catOk && availOk;
-    }).toList();
+    }).toList()
+      ..sort((a, b) {
+        final ca = (a.category ?? '').toLowerCase();
+        final cb = (b.category ?? '').toLowerCase();
+        final byCat = ca.compareTo(cb);
+        if (byCat != 0) return byCat;
+        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      });
 
     final uniqueCats = {
       ...categories,

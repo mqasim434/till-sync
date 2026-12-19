@@ -41,20 +41,20 @@ describe('hall display pairing and queue', () => {
     expect(device?.app).toBe('display');
   });
 
-  it('queue omits prices, names and phone fields', () => {
-    const user = seedUser({ name: 'Secret Customer Name', role: 'waiter' });
+  it('queue includes customer/table but omits prices and product lines', () => {
+    const user = seedUser({ name: 'Secret Staff Name', role: 'waiter' });
     const product = seedTrackedProduct({ name: 'Hidden Burger', priceCents: 99900 });
     const orderId = randomUUID();
     const now = new Date().toISOString();
     const inserted = orders.insertIdempotent({
       id: orderId,
       placed_by_user_id: user.id,
-      table_number: 'VIP-1',
+      table_number: 'T-12',
       table_id: null,
       status: 'placed',
       total_cents: 99900,
       service_charge_cents: 0,
-      note: 'allergy: peanut — do not show',
+      note: 'Ayesha Khan',
       created_at: now,
       cancelled_at: null,
       cancelled_by_user_id: null,
@@ -79,17 +79,26 @@ describe('hall display pairing and queue', () => {
 
     const queue = getDisplayQueue();
     expect(queue.message).toBe('Collect at the counter');
-    expect(queue.preparing).toEqual([{ display_no: displayNo, order_type: 'takeaway' }]);
+    expect(queue.preparing).toEqual([
+      {
+        display_no: displayNo,
+        order_type: 'takeaway',
+        customer_name: 'Ayesha Khan',
+        table_number: 'T-12',
+      },
+    ]);
     expect(queue.ready).toEqual([]);
 
     const json = JSON.stringify(queue);
-    expect(json).not.toMatch(/99900|Secret Customer|Hidden Burger|peanut|VIP-1|phone/i);
+    expect(json).not.toMatch(/99900|Secret Staff|Hidden Burger|phone/i);
 
     setKitchenStatus(orderId, 'ready', user.id);
     const readyQueue = getDisplayQueue();
     expect(readyQueue.preparing).toEqual([]);
     expect(readyQueue.ready[0]?.display_no).toBe(displayNo);
     expect(readyQueue.ready[0]?.order_type).toBe('takeaway');
+    expect(readyQueue.ready[0]?.customer_name).toBe('Ayesha Khan');
+    expect(readyQueue.ready[0]?.table_number).toBe('T-12');
     expect(readyQueue.ready[0]?.ready_at).toBeTruthy();
   });
 

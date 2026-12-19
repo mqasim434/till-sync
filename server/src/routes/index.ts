@@ -17,7 +17,7 @@ import { MODULE_CATALOG } from '../modules/registry';
 import { readAppVersion } from '../core/version';
 
 /** Bump when clients must detect an outdated host and force restart. */
-export const API_VERSION = 10;
+export const API_VERSION = 11;
 
 const LEGACY_FEATURE_FLAGS = [
   'mark-paid',

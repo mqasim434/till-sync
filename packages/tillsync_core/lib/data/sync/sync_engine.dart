@@ -308,16 +308,20 @@ class SyncEngine {
       case 'order.cancelled':
         final orderJson = decoded['order'];
         if (orderJson is Map) {
-          try {
-            final order = Order.fromJson(Map<String, dynamic>.from(orderJson));
-            unawaited(db.upsertOrderFromHost(order));
-            if (type == 'order.created') {
-              onOrderCreated?.call(order);
+          // Must await upsert (or catch its Future). unawaited alone lets FK
+          // failures surface as "Uncaught async error" on kitchen/waiter.
+          unawaited(() async {
+            try {
+              final order = Order.fromJson(Map<String, dynamic>.from(orderJson));
+              await db.upsertOrderFromHost(order);
+              if (type == 'order.created') {
+                onOrderCreated?.call(order);
+              }
+            } catch (e) {
+              // ignore: avoid_print
+              print('[TillSync] ws order upsert failed: $e');
             }
-          } catch (e) {
-            // ignore: avoid_print
-            print('[TillSync] ws order upsert failed: $e');
-          }
+          }());
         }
       case 'order.kitchen':
         final orderId = decoded['order_id']?.toString();
@@ -374,7 +378,18 @@ class SyncEngine {
   Future<void> _catchUp() async {
     try {
       final products = await api.fetchProducts();
-      await db.replaceCatalog(products);
+      // Host answered — keep link online even if local SQLite is busy applying data.
+      _hostReachable = true;
+      _failStreak = 0;
+      _offlineGrace?.cancel();
+      _setLink(LinkState.online);
+
+      try {
+        await db.replaceCatalog(products);
+      } catch (e) {
+        // ignore: avoid_print
+        print('[TillSync] catch-up catalog failed: $e');
+      }
       try {
         final cats = await api.fetchCategories();
         await db.replaceCategories(cats);
@@ -399,18 +414,31 @@ class SyncEngine {
       final from = DateTime(today.year, today.month, today.day).subtract(const Duration(days: 14));
       String ymd(DateTime d) =>
           '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
-      final orders = await api.fetchOrders(
-        from: ymd(from),
-        to: ymd(today),
-      );
-      final hostIds = <String>{};
-      for (final order in orders) {
-        hostIds.add(order.id);
+      List<Order> orders = const [];
+      try {
+        orders = await api.fetchOrders(
+          from: ymd(from),
+          to: ymd(today),
+        );
+      } catch (e) {
+        // ignore: avoid_print
+        print('[TillSync] catch-up fetchOrders failed: $e');
+      }
+      final hostIds = <String>{for (final order in orders) order.id};
+      if (orders.isNotEmpty) {
         try {
-          await db.upsertOrderFromHost(order);
+          await db.upsertOrdersFromHost(orders);
         } catch (e) {
           // ignore: avoid_print
-          print('[TillSync] upsertOrderFromHost failed for ${order.id}: $e');
+          print('[TillSync] catch-up order upsert failed: $e');
+          for (final order in orders) {
+            try {
+              await db.upsertOrderFromHost(order);
+            } catch (err) {
+              // ignore: avoid_print
+              print('[TillSync] upsertOrderFromHost failed for ${order.id}: $err');
+            }
+          }
         }
       }
 
@@ -440,10 +468,11 @@ class SyncEngine {
 
       _hostReachable = true;
       _setLink(LinkState.online);
-    } catch (_) {
-      if (!_wsOpen) {
-        _hostReachable = false;
-      }
+    } catch (e) {
+      // Network/API failure only. Never flip offline for local DB lock errors —
+      // health + WS own reachability.
+      // ignore: avoid_print
+      print('[TillSync] catch-up aborted: $e');
     }
   }
 

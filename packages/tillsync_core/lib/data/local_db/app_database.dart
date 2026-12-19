@@ -72,7 +72,9 @@ class Orders extends Table {
 class OrderItems extends Table {
   TextColumn get id => text()();
   TextColumn get orderId => text().named('order_id').references(Orders, #id)();
-  TextColumn get productId => text().named('product_id').references(Products, #id)();
+  // No FK to products — host lines can reference catalog rows the client has
+  // not synced yet (or soft-removed). Matches server (product FKs dropped).
+  TextColumn get productId => text().named('product_id')();
   IntColumn get qty => integer()();
   IntColumn get unitPriceCents => integer().named('unit_price_cents')();
   TextColumn get variantName => text().named('variant_name').nullable()();
@@ -169,7 +171,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(QueryExecutor e) : super(e);
 
   @override
-  int get schemaVersion => 16;
+  int get schemaVersion => 17;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -230,12 +232,49 @@ class AppDatabase extends _$AppDatabase {
           if (from < 16) {
             await _ensurePerfIndexes(this);
           }
+          if (from < 17) {
+            await _dropOrderItemsProductFk(this);
+          }
         },
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON');
           await _ensurePerfIndexes(this);
         },
       );
+}
+
+/// Recreate order_items without a products FK so historical sync cannot fail
+/// when a line references a product not yet in the local catalog.
+Future<void> _dropOrderItemsProductFk(GeneratedDatabase db) async {
+  try {
+    await db.customStatement('PRAGMA foreign_keys = OFF');
+    await db.customStatement('DROP TABLE IF EXISTS order_items_new');
+    await db.customStatement('''
+      CREATE TABLE order_items_new (
+        id TEXT NOT NULL PRIMARY KEY,
+        order_id TEXT NOT NULL REFERENCES orders (id),
+        product_id TEXT NOT NULL,
+        qty INTEGER NOT NULL,
+        unit_price_cents INTEGER NOT NULL,
+        variant_name TEXT
+      )
+    ''');
+    await db.customStatement('''
+      INSERT INTO order_items_new (id, order_id, product_id, qty, unit_price_cents, variant_name)
+      SELECT id, order_id, product_id, qty, unit_price_cents, variant_name FROM order_items
+    ''');
+    await db.customStatement('DROP TABLE order_items');
+    await db.customStatement('ALTER TABLE order_items_new RENAME TO order_items');
+    await db.customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items(order_id)',
+    );
+  } catch (_) {
+    // Already migrated or empty install.
+  } finally {
+    try {
+      await db.customStatement('PRAGMA foreign_keys = ON');
+    } catch (_) {}
+  }
 }
 
 Future<void> _ensurePerfIndexes(GeneratedDatabase db) async {
@@ -265,7 +304,9 @@ LazyDatabase _openConnection() {
         // Keep FKs off until after migrations. Enabling them here makes
         // DROP TABLE products fail with SqliteException 787.
         raw.execute('PRAGMA foreign_keys=OFF;');
-        raw.execute('PRAGMA busy_timeout=5000;');
+        // Startup catch-up + booth refresh can contend; wait longer than default.
+        raw.execute('PRAGMA busy_timeout=30000;');
+        raw.execute('PRAGMA synchronous=NORMAL;');
       },
     );
   });

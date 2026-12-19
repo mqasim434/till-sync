@@ -33,46 +33,60 @@ class _OrderBoothScreenState extends ConsumerState<OrderBoothScreen> {
     if (_refreshing) return;
     setState(() => _refreshing = true);
     try {
-      final now = DateTime.now();
-      final ymd =
-          '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-      final db = ref.read(localDbProvider);
-      final orders = await ref.read(apiClientProvider).fetchOrders(date: ymd);
-      final hostIds = <String>{};
-      for (final order in orders) {
-        hostIds.add(order.id);
-        await db.upsertOrderFromHost(order);
-        if (order.printedAt != null) {
-          _billPrintedIds.add(order.id);
-        }
-      }
-
-      final unsynced = await db.unsyncedOutbox();
-      final keepIds = <String>{};
-      for (final row in unsynced) {
-        if (row.entityType != 'order') continue;
-        try {
-          final decoded = jsonDecode(row.payload);
-          if (decoded is Map && decoded['id'] is String) {
-            keepIds.add(decoded['id'] as String);
-          }
-        } catch (_) {}
-      }
-      await db.purgeGhostOrdersForDay(
-        dayYmd: ymd,
-        hostOrderIds: hostIds,
-        keepIds: keepIds,
-      );
-
+      await _refreshFromHostOnce();
       if (mounted) setState(() {});
     } catch (e) {
+      // Startup often races sync catch-up; one quiet retry beats a scary snackbar.
+      if (isSqliteBusyError(e)) {
+        try {
+          await Future<void>.delayed(const Duration(milliseconds: 400));
+          await _refreshFromHostOnce();
+          if (mounted) setState(() {});
+          return;
+        } catch (_) {}
+      }
       if (!mounted) return;
+      // Keep transient SQLite locks out of the operator's face — local data still works.
+      if (isSqliteBusyError(e)) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Could not refresh booth from host: $e')),
       );
     } finally {
       if (mounted) setState(() => _refreshing = false);
     }
+  }
+
+  Future<void> _refreshFromHostOnce() async {
+    final now = DateTime.now();
+    final ymd =
+        '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    final db = ref.read(localDbProvider);
+    final orders = await ref.read(apiClientProvider).fetchOrders(date: ymd);
+    final hostIds = <String>{};
+    for (final order in orders) {
+      hostIds.add(order.id);
+      if (order.printedAt != null) {
+        _billPrintedIds.add(order.id);
+      }
+    }
+    await db.upsertOrdersFromHost(orders);
+
+    final unsynced = await db.unsyncedOutbox();
+    final keepIds = <String>{};
+    for (final row in unsynced) {
+      if (row.entityType != 'order') continue;
+      try {
+        final decoded = jsonDecode(row.payload);
+        if (decoded is Map && decoded['id'] is String) {
+          keepIds.add(decoded['id'] as String);
+        }
+      } catch (_) {}
+    }
+    await db.purgeGhostOrdersForDay(
+      dayYmd: ymd,
+      hostOrderIds: hostIds,
+      keepIds: keepIds,
+    );
   }
 
   Future<void> _placeOnlineOrder() async {

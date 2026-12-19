@@ -835,17 +835,23 @@ class DisplayQueueItem {
   const DisplayQueueItem({
     required this.displayNo,
     required this.orderType,
+    this.customerName,
+    this.tableNumber,
     this.readyAt,
   });
 
   final int displayNo;
   final String orderType;
+  final String? customerName;
+  final String? tableNumber;
   final String? readyAt;
 
   factory DisplayQueueItem.fromJson(Map<String, dynamic> json) {
     return DisplayQueueItem(
       displayNo: (json['display_no'] as num).toInt(),
       orderType: json['order_type'] as String? ?? 'dine_in',
+      customerName: json['customer_name'] as String?,
+      tableNumber: json['table_number'] as String?,
       readyAt: json['ready_at'] as String?,
     );
   }
