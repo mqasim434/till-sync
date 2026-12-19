@@ -6,6 +6,8 @@ import Database from 'better-sqlite3';
 import type {
   AttendanceDay,
   AttendanceDayView,
+  BusinessDay,
+  BusinessDayState,
   Category,
   DiningTable,
   DiningTableView,
@@ -212,6 +214,7 @@ function ensureColumns(): void {
   // Must run AFTER FK rebuild — that rebuild used to drop these columns.
   ensurePaymentColumns();
   backfillDisplayNumbers();
+  ensureBusinessDays();
 }
 
 function ensureInventoryTables(): void {
@@ -370,12 +373,13 @@ function dropStaffProductForeignKeys(): void {
           payment_status TEXT NOT NULL DEFAULT 'unpaid',
           paid_at TEXT,
           day_key TEXT,
-          display_no INTEGER
+          display_no INTEGER,
+          business_day_id TEXT
         );
         INSERT INTO orders_new (
           id, placed_by_user_id, table_number, table_id, status, total_cents, service_charge_cents, note,
           created_at, cancelled_at, cancelled_by_user_id, printed_at, synced_at, source, order_type,
-          payment_status, paid_at, day_key, display_no
+          payment_status, paid_at, day_key, display_no, business_day_id
         )
         SELECT
           id, placed_by_user_id, table_number, ${tableIdExpr}, status, total_cents,
@@ -384,7 +388,8 @@ function dropStaffProductForeignKeys(): void {
           ${orderTypeExpr},
           ${paymentExpr},
           ${paidAtExpr},
-          ${dayKeyExpr}, ${displayNoExpr}
+          ${dayKeyExpr}, ${displayNoExpr},
+          ${columnExists('orders', 'business_day_id') ? 'business_day_id' : 'NULL'}
         FROM orders;
         DROP TABLE orders;
         ALTER TABLE orders_new RENAME TO orders;
@@ -430,11 +435,155 @@ export function formatOrderCode(displayNo?: number | null): string {
   return `ODR-${String(displayNo).padStart(2, '0')}`;
 }
 
-function nextDisplayNo(dayKey: string): number {
-  const row = db.prepare(`SELECT COALESCE(MAX(display_no), 0) AS m FROM orders WHERE day_key = ?`).get(dayKey) as {
-    m: number;
-  };
+function nextDisplayNo(businessDayId: string, dayKey: string): number {
+  const row = db
+    .prepare(
+      `SELECT COALESCE(MAX(display_no), 0) AS m FROM orders
+       WHERE business_day_id = ?
+          OR (business_day_id IS NULL AND day_key = ?)`,
+    )
+    .get(businessDayId, dayKey) as { m: number };
   return row.m + 1;
+}
+
+function localMidnightIso(dayKey: string): string {
+  return new Date(`${dayKey}T00:00:00`).toISOString();
+}
+
+function addDayKey(dayKey: string, delta: number): string {
+  const [year, month, day] = dayKey.split('-').map((part) => Number(part));
+  const d = new Date(year, (month || 1) - 1, (day || 1) + delta);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${dd}`;
+}
+
+function tableExists(name: string): boolean {
+  const row = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`).get(name) as
+    | { name: string }
+    | undefined;
+  return Boolean(row);
+}
+
+function readBusinessDay(id: string): BusinessDay | undefined {
+  return db.prepare(`SELECT id, day_key, started_at, ended_at FROM business_days WHERE id = ?`).get(id) as
+    | BusinessDay
+    | undefined;
+}
+
+function currentBusinessDayId(): string | null {
+  const row = db.prepare(`SELECT value FROM settings WHERE key = 'current_business_day_id'`).get() as
+    | { value: string }
+    | undefined;
+  const id = row?.value?.trim();
+  return id ? id : null;
+}
+
+function setCurrentBusinessDayId(id: string): void {
+  upsertSetting('current_business_day_id', id);
+}
+
+function insertBusinessDay(day: BusinessDay): void {
+  db.prepare(
+    `INSERT INTO business_days (id, day_key, started_at, ended_at) VALUES (@id, @day_key, @started_at, @ended_at)`,
+  ).run(day);
+}
+
+function ensureBusinessDays(): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS business_days (
+      id TEXT PRIMARY KEY,
+      day_key TEXT NOT NULL,
+      started_at TEXT NOT NULL,
+      ended_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_business_days_day_key ON business_days(day_key);
+    CREATE INDEX IF NOT EXISTS idx_business_days_started_at ON business_days(started_at);
+  `);
+  if (!columnExists('orders', 'business_day_id')) {
+    db.exec(`ALTER TABLE orders ADD COLUMN business_day_id TEXT`);
+  }
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_orders_business_day_id ON orders(business_day_id)`);
+
+  const existingOpenId = currentBusinessDayId();
+  const existingOpen = existingOpenId ? readBusinessDay(existingOpenId) : undefined;
+  if (existingOpen && !existingOpen.ended_at) {
+    db.prepare(
+      `UPDATE orders SET business_day_id = ? WHERE business_day_id IS NULL AND day_key = ?`,
+    ).run(existingOpen.id, existingOpen.day_key);
+    return;
+  }
+
+  const calendarToday = localDayKey();
+  const latest = db
+    .prepare(`SELECT created_at, day_key FROM orders ORDER BY created_at DESC LIMIT 1`)
+    .get() as { created_at: string; day_key: string | null } | undefined;
+
+  let openDayKey = calendarToday;
+  if (latest) {
+    const latestKey = (latest.day_key && latest.day_key.trim()) || localDayKey(latest.created_at);
+    const hour = new Date().getHours();
+    // Night shift: after midnight, keep yesterday open until staff press Day End.
+    if (latestKey === calendarToday) {
+      openDayKey = calendarToday;
+    } else if (latestKey === addDayKey(calendarToday, -1) && hour < 6) {
+      openDayKey = latestKey;
+    }
+  }
+
+  const keys = db
+    .prepare(`SELECT DISTINCT COALESCE(NULLIF(day_key, ''), '') AS day_key FROM orders`)
+    .all() as Array<{ day_key: string }>;
+  const uniqueKeys = new Set<string>();
+  for (const row of keys) {
+    uniqueKeys.add(row.day_key || calendarToday);
+  }
+  uniqueKeys.add(openDayKey);
+
+  const insertClosed = db.prepare(
+    `INSERT INTO business_days (id, day_key, started_at, ended_at)
+     SELECT ?, ?, ?, ?
+     WHERE NOT EXISTS (SELECT 1 FROM business_days WHERE day_key = ? AND ended_at IS NOT NULL)`,
+  );
+
+  const tx = db.transaction(() => {
+    for (const dayKey of uniqueKeys) {
+      if (dayKey === openDayKey) continue;
+      const first = db
+        .prepare(`SELECT MIN(created_at) AS started FROM orders WHERE COALESCE(NULLIF(day_key, ''), ?) = ?`)
+        .get(calendarToday, dayKey) as { started: string | null };
+      const last = db
+        .prepare(`SELECT MAX(created_at) AS ended FROM orders WHERE COALESCE(NULLIF(day_key, ''), ?) = ?`)
+        .get(calendarToday, dayKey) as { ended: string | null };
+      const started = first.started ?? localMidnightIso(dayKey);
+      const ended = last.ended ?? started;
+      insertClosed.run(randomUUID(), dayKey, started, ended, dayKey);
+    }
+
+    let open = db
+      .prepare(`SELECT id, day_key, started_at, ended_at FROM business_days WHERE day_key = ? AND ended_at IS NULL LIMIT 1`)
+      .get(openDayKey) as BusinessDay | undefined;
+    if (!open) {
+      open = {
+        id: randomUUID(),
+        day_key: openDayKey,
+        started_at: localMidnightIso(openDayKey),
+        ended_at: null,
+      };
+      insertBusinessDay(open);
+    }
+    setCurrentBusinessDayId(open.id);
+
+    const days = db.prepare(`SELECT id, day_key FROM business_days`).all() as Array<{ id: string; day_key: string }>;
+    const assign = db.prepare(
+      `UPDATE orders SET business_day_id = ? WHERE business_day_id IS NULL AND COALESCE(NULLIF(day_key, ''), ?) = ?`,
+    );
+    for (const day of days) {
+      assign.run(day.id, calendarToday, day.day_key);
+    }
+  });
+  tx();
 }
 
 function backfillDisplayNumbers(): void {
@@ -1048,6 +1197,68 @@ export const products = {
   },
 };
 
+export const businessDays = {
+  current(): BusinessDay {
+    ensureBusinessDays();
+    const id = currentBusinessDayId();
+    const row = id ? readBusinessDay(id) : undefined;
+    if (row && !row.ended_at) return row;
+    throw new Error('No open business day');
+  },
+
+  previous(): BusinessDay | null {
+    const current = businessDays.current();
+    const row = db
+      .prepare(
+        `SELECT id, day_key, started_at, ended_at FROM business_days
+         WHERE ended_at IS NOT NULL AND id != ?
+         ORDER BY ended_at DESC LIMIT 1`,
+      )
+      .get(current.id) as BusinessDay | undefined;
+    return row ?? null;
+  },
+
+  state(): BusinessDayState {
+    return { current: businessDays.current(), previous: businessDays.previous() };
+  },
+
+  forTimestamp(iso?: string | null): BusinessDay | undefined {
+    if (!tableExists('business_days')) return undefined;
+    const stamp = iso && iso.trim() ? iso : new Date().toISOString();
+    const row = db
+      .prepare(
+        `SELECT id, day_key, started_at, ended_at FROM business_days
+         WHERE started_at <= ?
+           AND (ended_at IS NULL OR ended_at > ?)
+         ORDER BY started_at DESC LIMIT 1`,
+      )
+      .get(stamp, stamp) as BusinessDay | undefined;
+    return row;
+  },
+
+  endCurrent(): BusinessDayState {
+    const current = businessDays.current();
+    const now = new Date();
+    const endedAt = now.toISOString();
+    const calendarToday = localDayKey();
+    const nextDayKey = calendarToday > current.day_key ? calendarToday : current.day_key;
+
+    const tx = db.transaction(() => {
+      db.prepare(`UPDATE business_days SET ended_at = ? WHERE id = ? AND ended_at IS NULL`).run(endedAt, current.id);
+      const next: BusinessDay = {
+        id: randomUUID(),
+        day_key: nextDayKey,
+        started_at: endedAt,
+        ended_at: null,
+      };
+      insertBusinessDay(next);
+      setCurrentBusinessDayId(next.id);
+    });
+    tx();
+    return businessDays.state();
+  },
+};
+
 export const orders = {
   getById(id: string): Order | undefined {
     return getExisting<Order>('orders', id);
@@ -1058,19 +1269,20 @@ export const orders = {
     if (existing) return { row: existing, inserted: false };
     // Guard against older DBs / FK rebuilds that dropped payment columns.
     ensurePaymentColumns();
-    const dayKey = localDayKey(order.created_at);
-    const displayNo = nextDisplayNo(dayKey);
-    const row = { ...order, day_key: dayKey, display_no: displayNo };
+    const session = businessDays.forTimestamp(order.created_at) ?? businessDays.current();
+    const dayKey = session.day_key;
+    const displayNo = nextDisplayNo(session.id, dayKey);
+    const row = { ...order, day_key: dayKey, display_no: displayNo, business_day_id: session.id };
     try {
     db.prepare(`
         INSERT INTO orders (
           id, placed_by_user_id, table_number, table_id, status, total_cents, service_charge_cents, note,
           created_at, cancelled_at, cancelled_by_user_id, printed_at, synced_at, source, order_type,
-          payment_status, paid_at, day_key, display_no
+          payment_status, paid_at, day_key, display_no, business_day_id
         ) VALUES (
           @id, @placed_by_user_id, @table_number, @table_id, @status, @total_cents, @service_charge_cents, @note,
           @created_at, @cancelled_at, @cancelled_by_user_id, @printed_at, @synced_at, @source, @order_type,
-          @payment_status, @paid_at, @day_key, @display_no
+          @payment_status, @paid_at, @day_key, @display_no, @business_day_id
         )
       `).run({
         ...row,
@@ -1145,11 +1357,24 @@ export const orders = {
     return rows.map((order) => hydrateOrder(order));
   },
 
-  /** Prefer this over created_at ranges — day_key is local calendar day (PKT-safe). */
+  /** Prefer this over created_at ranges — day_key is the business day, not midnight. */
   listByDayKey(dayKey: string): OrderWithItems[] {
     const rows = db
       .prepare(`SELECT * FROM orders WHERE day_key = ? ORDER BY created_at DESC`)
       .all(dayKey) as Order[];
+    return rows.map((order) => hydrateOrder(order));
+  },
+
+  listCurrentBusinessDay(): OrderWithItems[] {
+    const current = businessDays.current();
+    const rows = db
+      .prepare(
+        `SELECT * FROM orders
+         WHERE business_day_id = ?
+            OR (business_day_id IS NULL AND day_key = ?)
+         ORDER BY created_at DESC`,
+      )
+      .all(current.id, current.day_key) as Order[];
     return rows.map((order) => hydrateOrder(order));
   },
 

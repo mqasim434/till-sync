@@ -60,8 +60,13 @@ class _DailyReportScreenState extends ConsumerState<DailyReportScreen> {
         throw StateError('Sign in again to load the daily report.');
       }
       api.setAuth(userId: userId, role: role.name);
+      await ref.read(businessDayProvider.notifier).refreshFromHost();
 
-      final report = await api.fetchDailyReport(date: _ymd.format(_day));
+      final businessDay = ref.read(businessDayProvider);
+      final selected = _ymd.format(_day);
+      final report = await api.fetchDailyReport(
+        date: selected == _ymd.format(_today) ? businessDay.current.dayKey : selected,
+      );
       if (!mounted) return;
       setState(() {
         _report = report;

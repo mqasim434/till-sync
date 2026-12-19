@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
-import { orders } from '../db/db';
+import { businessDays, orders } from '../db/db';
 import { requireAdmin, requireAuth } from '../middleware/auth';
 import { HttpError } from '../middleware/errorHandler';
 import {
@@ -11,6 +11,7 @@ import {
   updateOrder,
 } from '../services/orderService';
 import { Limits } from '../validation/limits';
+import { broadcast } from '../ws/broadcast';
 
 const itemSchema = z.object({
   id: z.string().min(1),
@@ -45,13 +46,6 @@ export const orderUpdateBody = z.object({
   items: z.array(itemSchema).min(1),
 });
 
-function localDate(d = new Date()): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
-
 export const orderRoutes: FastifyPluginAsync = async (app) => {
   app.post('/api/sync/orders', async (request, reply) => {
     const body = orderSubmitBody.parse(request.body);
@@ -75,12 +69,29 @@ export const orderRoutes: FastifyPluginAsync = async (app) => {
         to: z.string().optional(),
       })
       .parse(request.query);
-    // day_key is local calendar day — avoids UTC created_at ranges dropping PKT orders.
+    // day_key is the business day. With no date, return the open shift (may span midnight).
     if (query.from && query.to) {
       return reply.send({ orders: orders.listByDayKeyRange(query.from, query.to) });
     }
-    const day = query.date ?? localDate();
-    return reply.send({ orders: orders.listByDayKey(day) });
+    if (query.date) {
+      return reply.send({ orders: orders.listByDayKey(query.date) });
+    }
+    return reply.send({
+      orders: orders.listCurrentBusinessDay(),
+      business_day: businessDays.state(),
+    });
+  });
+
+  app.get('/api/business-day', async (request, reply) => {
+    requireAuth(request);
+    return reply.send(businessDays.state());
+  });
+
+  app.post('/api/business-day/end', async (request, reply) => {
+    requireAdmin(request);
+    const state = businessDays.endCurrent();
+    broadcast({ type: 'business_day.updated', business_day: state });
+    return reply.send(state);
   });
 
   app.patch('/api/orders/:id/cancel', async (request, reply) => {

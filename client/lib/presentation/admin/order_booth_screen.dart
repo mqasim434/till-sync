@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../domain/business_day.dart';
 import '../../domain/models/models.dart';
 import '../../providers.dart';
+import '../shared_widgets/day_end_button.dart';
 import '../../ui/theme/app_colors.dart';
 import '../../ui/widgets/money_text.dart';
 import '../../ui/widgets/page_header.dart';
@@ -37,11 +39,10 @@ class _OrderBoothScreenState extends ConsumerState<OrderBoothScreen> {
     if (_refreshing) return;
     setState(() => _refreshing = true);
     try {
-      final now = DateTime.now();
-      final ymd =
-          '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+      await ref.read(businessDayProvider.notifier).refreshFromHost();
+      final ymd = ref.read(businessDayProvider).current.dayKey;
       final db = ref.read(localDbProvider);
-      final orders = await ref.read(apiClientProvider).fetchOrders(date: ymd);
+      final orders = await ref.read(apiClientProvider).fetchOrders();
       final hostIds = <String>{};
       for (final order in orders) {
         hostIds.add(order.id);
@@ -66,6 +67,7 @@ class _OrderBoothScreenState extends ConsumerState<OrderBoothScreen> {
         dayYmd: ymd,
         hostOrderIds: hostIds,
         keepIds: keepIds,
+        businessDayStartedAt: ref.read(businessDayProvider).current.startedAt,
       );
 
       if (mounted) setState(() {});
@@ -286,11 +288,9 @@ class _OrderBoothScreenState extends ConsumerState<OrderBoothScreen> {
     final all = ref.watch(ordersProvider).maybeWhen(data: (v) => v, orElse: () => <Order>[]);
     final currency = ref.watch(currencyProvider);
     final floor = ref.watch(floorPlanProvider);
-    final now = DateTime.now();
+    final startedAt = ref.watch(businessDayProvider).current.startedAt;
     final today = all.where((o) {
-      final created = DateTime.tryParse(o.createdAt)?.toLocal();
-      if (created == null) return false;
-      return created.year == now.year && created.month == now.month && created.day == now.day;
+      return orderInBusinessWindow(o.createdAt, startedAt: startedAt);
     }).toList()
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
@@ -342,6 +342,7 @@ class _OrderBoothScreenState extends ConsumerState<OrderBoothScreen> {
             title: 'Order booth',
             subtitle: "Today's open orders. Add the charge, print the bill, then mark paid.",
             actions: [
+              const DayEndButton(),
               OutlinedButton.icon(
                 onPressed: _refreshing ? null : _refreshFromHost,
                 icon: _refreshing

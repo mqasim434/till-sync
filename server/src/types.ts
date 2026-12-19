@@ -136,6 +136,19 @@ export interface Order {
   paid_at?: string | null;
   day_key?: string | null;
   display_no?: number | null;
+  business_day_id?: string | null;
+}
+
+export interface BusinessDay {
+  id: string;
+  day_key: string;
+  started_at: string;
+  ended_at: string | null;
+}
+
+export interface BusinessDayState {
+  current: BusinessDay;
+  previous: BusinessDay | null;
 }
 
 export interface OrderItem {
@@ -343,4 +356,5 @@ export type WsOutgoing =
   | { type: 'ingredients.updated'; ingredients: Ingredient[] }
   | { type: 'ingredient.stock.updated'; ingredient_id: string; new_qty: number }
   | { type: 'recipes.updated'; product_id: string; recipes: RecipeView[] }
-  | { type: 'users.updated'; users: User[] };
+  | { type: 'users.updated'; users: User[] }
+  | { type: 'business_day.updated'; business_day: BusinessDayState };

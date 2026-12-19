@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 
+import '../../domain/business_day.dart';
 import '../../domain/models/models.dart';
 
 class ApiException implements Exception {
@@ -319,6 +320,27 @@ class ApiClient {
   Future<void> deleteProduct(String id) async {
     try {
       await _dio.delete<Map<String, dynamic>>('/api/products/$id', data: <String, dynamic>{});
+    } on DioException catch (e) {
+      throw ApiException(messageFromDio(e));
+    }
+  }
+
+  Future<BusinessDayState> fetchBusinessDay() async {
+    try {
+      final res = await _dio.get<Map<String, dynamic>>('/api/business-day');
+      return BusinessDayState.fromJson(res.data ?? {});
+    } on DioException catch (e) {
+      throw ApiException(messageFromDio(e));
+    }
+  }
+
+  Future<BusinessDayState> endBusinessDay() async {
+    try {
+      final res = await _dio.post<Map<String, dynamic>>(
+        '/api/business-day/end',
+        data: const <String, dynamic>{},
+      );
+      return BusinessDayState.fromJson(res.data ?? {});
     } on DioException catch (e) {
       throw ApiException(messageFromDio(e));
     }

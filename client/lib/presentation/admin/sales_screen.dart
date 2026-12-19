@@ -105,10 +105,12 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
       api.setAuth(userId: userId, role: role.name);
 
       final range = _activeRange;
-      final orders = await api.fetchOrders(
-        from: _ymd.format(range.start),
-        to: _ymd.format(range.end),
-      );
+      final orders = _filter == _SalesFilter.today
+          ? await api.fetchOrders()
+          : await api.fetchOrders(
+              from: _ymd.format(range.start),
+              to: _ymd.format(range.end),
+            );
       final open = orders.where((o) => !o.isCancelled && !o.isPaid && !o.isBillPrinted).length;
       final unpaid = orders.where((o) => !o.isCancelled && !o.isPaid && o.isBillPrinted).length;
       final sales = orders.where((o) => o.isPaid && !o.isCancelled).toList()

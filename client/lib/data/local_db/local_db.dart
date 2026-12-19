@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../domain/business_day.dart';
+import '../../domain/local_day.dart';
 import '../../domain/models/models.dart' as models;
 import 'app_database.dart';
 
@@ -37,10 +39,19 @@ class LocalDb {
     return rows.map(_mapProduct).toList();
   }
 
-  Stream<List<models.Order>> watchOrders() {
+  Stream<List<models.Order>> watchOrders({bool todayOnly = false, String? businessDayStartedAt}) {
     return (db.select(db.orders)..orderBy([(t) => OrderingTerm.desc(t.createdAt)])).watch().asyncMap((rows) async {
+      final keepIds = todayOnly ? await unsyncedOrderIds() : const <String>{};
+      final startedAt = todayOnly ? (businessDayStartedAt ?? localDayStartIso()) : null;
+      final today = todayOnly ? localDayYmd() : null;
       final result = <models.Order>[];
       for (final row in rows) {
+        if (todayOnly && !keepIds.contains(row.id)) {
+          final inWindow = businessDayStartedAt != null && businessDayStartedAt.isNotEmpty
+              ? orderInBusinessWindow(row.createdAt, startedAt: startedAt)
+              : orderCreatedOnLocalDay(row.createdAt, today!);
+          if (!inWindow) continue;
+        }
         result.add(await _orderWithItems(row));
       }
       return result;
@@ -72,6 +83,22 @@ class LocalDb {
           ..where((t) => t.status.equals('pending'))
           ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]))
         .get();
+  }
+
+  Future<Set<String>> unsyncedOrderIds() async {
+    final rows = await unsyncedOutbox();
+    final ids = <String>{};
+    for (final row in rows) {
+      if (row.entityType != 'order') continue;
+      ids.add(row.id);
+      try {
+        final decoded = jsonDecode(row.payload);
+        if (decoded is Map && decoded['id'] is String) {
+          ids.add(decoded['id'] as String);
+        }
+      } catch (_) {}
+    }
+    return ids;
   }
 
   /// Pending + permanently failed rows — keep these order IDs out of ghost purge.
@@ -486,20 +513,51 @@ class LocalDb {
     });
   }
 
+  /// Drops a cached host order from this device. Does not restock — the host still owns stock.
+  Future<void> deleteSyncedOrderCache(String orderId) async {
+    await db.transaction(() async {
+      await (db.delete(db.orderItems)..where((t) => t.orderId.equals(orderId))).go();
+      await (db.delete(db.stockMovements)..where((t) => t.orderId.equals(orderId))).go();
+      await (db.delete(db.orders)..where((t) => t.id.equals(orderId))).go();
+      await (db.delete(db.outbox)
+            ..where((t) => t.id.equals(orderId) & t.status.equals('synced')))
+          .go();
+    });
+  }
+
+  /// Tablets keep today plus any order still waiting to sync. Older synced history stays on the host.
+  Future<int> pruneTabletOrdersToToday({String? todayYmd, String? businessDayStartedAt}) async {
+    final today = todayYmd ?? localDayYmd();
+    final startedAt = businessDayStartedAt;
+    final keepIds = await unsyncedOrderIds();
+    final rows = await db.select(db.orders).get();
+    var removed = 0;
+    for (final row in rows) {
+      if (keepIds.contains(row.id)) continue;
+      final keep = startedAt != null && startedAt.isNotEmpty
+          ? orderInBusinessWindow(row.createdAt, startedAt: startedAt)
+          : orderCreatedOnLocalDay(row.createdAt, today);
+      if (keep) continue;
+      await deleteSyncedOrderCache(row.id);
+      removed++;
+    }
+    return removed;
+  }
+
   /// Removes local orders for [dayYmd] that are not on the host and not pending sync.
   Future<int> purgeGhostOrdersForDay({
     required String dayYmd,
     required Set<String> hostOrderIds,
     required Set<String> keepIds,
+    String? businessDayStartedAt,
   }) async {
     final rows = await db.select(db.orders).get();
     var removed = 0;
     for (final row in rows) {
-      final created = DateTime.tryParse(row.createdAt)?.toLocal();
-      if (created == null) continue;
-      final ymd =
-          '${created.year.toString().padLeft(4, '0')}-${created.month.toString().padLeft(2, '0')}-${created.day.toString().padLeft(2, '0')}';
-      if (ymd != dayYmd) continue;
+      final inDay = businessDayStartedAt != null && businessDayStartedAt.isNotEmpty
+          ? orderInBusinessWindow(row.createdAt, startedAt: businessDayStartedAt)
+          : orderCreatedOnLocalDay(row.createdAt, dayYmd);
+      if (!inDay) continue;
       if (hostOrderIds.contains(row.id) || keepIds.contains(row.id)) continue;
       await deleteOrderLocally(row.id);
       removed++;

@@ -47,7 +47,15 @@ CREATE TABLE IF NOT EXISTS orders (
   payment_status TEXT NOT NULL DEFAULT 'unpaid',
   paid_at TEXT,
   day_key TEXT,
-  display_no INTEGER
+  display_no INTEGER,
+  business_day_id TEXT
+);
+
+CREATE TABLE IF NOT EXISTS business_days (
+  id TEXT PRIMARY KEY,
+  day_key TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  ended_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS order_items (

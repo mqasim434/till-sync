@@ -8,6 +8,7 @@ import 'app.dart';
 import 'data/host/host_process.dart';
 import 'data/local_db/local_db.dart';
 import 'data/prefs/app_prefs.dart';
+import 'device.dart';
 import 'providers.dart';
 
 Future<void> main() async {
@@ -24,6 +25,14 @@ Future<void> main() async {
 
   final prefs = await AppPrefs.init();
   final db = LocalDb();
+  // Existing tablet databases may still hold months of synced orders.
+  // Keep today and unsynced rows; leave history on the host/admin.
+  if (isWaiterDevice) {
+    final businessDay = prefs.readBusinessDay();
+    await db.pruneTabletOrdersToToday(
+      businessDayStartedAt: businessDay?.current.startedAt,
+    );
+  }
   final host = HostProcessService();
 
   // Always open the UI first. Host start runs in the background so a missing

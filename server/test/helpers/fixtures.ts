@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  businessDays,
   db,
   diningTables,
   expenseCategories,
@@ -31,6 +32,8 @@ export function resetTransactionalData(): void {
     DELETE FROM salary_slips;
     DELETE FROM attendance_days;
     DELETE FROM employees;
+    DELETE FROM business_days;
+    DELETE FROM settings WHERE key = 'current_business_day_id';
     PRAGMA foreign_keys = ON;
   `);
   // Re-seed default expense categories after wipe.
@@ -39,6 +42,7 @@ export function resetTransactionalData(): void {
       `INSERT INTO expense_categories (id, name, sort_order, created_at) VALUES (?, ?, ?, ?)`,
     ).run(randomUUID(), name, i, new Date().toISOString());
   }
+  businessDays.current();
 }
 
 export function seedExpenseCategory(name?: string) {

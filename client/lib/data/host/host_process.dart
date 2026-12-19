@@ -38,7 +38,7 @@ class HostProcessService {
   }
 
   /// Minimum `/api/health.api_version` required by this client build.
-  static const requiredApiVersion = 4;
+  static const requiredApiVersion = 7;
 
   /// Ensure a host is reachable on localhost. Starts one if needed.
   /// If an old host is healthy but missing APIs, it is restarted.

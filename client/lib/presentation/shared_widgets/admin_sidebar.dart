@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/business_day.dart';
 import '../../domain/models/models.dart';
 import '../../providers.dart';
 import '../../ui/theme/app_colors.dart';
@@ -24,16 +25,11 @@ class AdminSidebar extends ConsumerWidget {
   final VoidCallback? onLogout;
   final String venueName;
 
-  int _openBoothCount(List<Order> orders) {
-    final now = DateTime.now();
+  int _openBoothCount(List<Order> orders, String startedAt) {
     var n = 0;
     for (final o in orders) {
       if (o.isCancelled || o.isPaid) continue;
-      final created = DateTime.tryParse(o.createdAt)?.toLocal();
-      if (created == null) continue;
-      if (created.year != now.year || created.month != now.month || created.day != now.day) {
-        continue;
-      }
+      if (!orderInBusinessWindow(o.createdAt, startedAt: startedAt)) continue;
       n++;
     }
     return n;
@@ -52,7 +48,8 @@ class AdminSidebar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final orders = ref.watch(ordersProvider).maybeWhen(data: (v) => v, orElse: () => <Order>[]);
-    final openCount = _openBoothCount(orders);
+    final startedAt = ref.watch(businessDayProvider).current.startedAt;
+    final openCount = _openBoothCount(orders, startedAt);
 
     return Container(
       width: width,

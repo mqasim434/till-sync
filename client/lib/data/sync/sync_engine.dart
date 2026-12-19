@@ -5,6 +5,8 @@ import 'dart:math';
 import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import '../../domain/business_day.dart';
+import '../../domain/local_day.dart';
 import '../../domain/models/models.dart';
 import '../../domain/outbox_policy.dart';
 import '../api/api_client.dart';
@@ -15,6 +17,7 @@ typedef FloorListener = void Function(FloorPlan floor);
 typedef OrderCreatedListener = void Function(Order order);
 typedef RediscoverCallback = Future<HostEndpoint?> Function();
 typedef HostResolvedCallback = Future<void> Function(HostEndpoint endpoint);
+typedef BusinessDayListener = void Function(BusinessDayState state);
 
 class SyncEngine {
   SyncEngine({
@@ -25,6 +28,8 @@ class SyncEngine {
     this.onOrderCreated,
     this.onRediscover,
     this.onHostResolved,
+    this.onBusinessDay,
+    this.retainTodayOnly = false,
   });
 
   final LocalDb db;
@@ -34,6 +39,10 @@ class SyncEngine {
   final OrderCreatedListener? onOrderCreated;
   final RediscoverCallback? onRediscover;
   final HostResolvedCallback? onHostResolved;
+  final BusinessDayListener? onBusinessDay;
+  /// Tablets keep only today's orders locally. Admin/host keep history.
+  final bool retainTodayOnly;
+  String? _businessDayStartedAt;
 
   WebSocketChannel? _channel;
   StreamSubscription<dynamic>? _wsSub;
@@ -291,7 +300,7 @@ class SyncEngine {
         if (orderJson is Map) {
           try {
             final order = Order.fromJson(Map<String, dynamic>.from(orderJson));
-            unawaited(db.upsertOrderFromHost(order));
+            unawaited(_upsertHostOrder(order));
             if (type == 'order.created') {
               onOrderCreated?.call(order);
             }
@@ -305,6 +314,18 @@ class SyncEngine {
         unawaited(
           db.replaceUsers(list.map((e) => StaffUser.fromJson(e as Map<String, dynamic>)).toList()),
         );
+      case 'business_day.updated':
+        final dayJson = decoded['business_day'];
+        if (dayJson is Map) {
+          try {
+            final state = BusinessDayState.fromJson(Map<String, dynamic>.from(dayJson));
+            _businessDayStartedAt = state.current.startedAt;
+            onBusinessDay?.call(state);
+            if (retainTodayOnly) {
+              unawaited(db.pruneTabletOrdersToToday(businessDayStartedAt: state.current.startedAt));
+            }
+          } catch (_) {}
+        }
     }
   }
 
@@ -317,7 +338,7 @@ class SyncEngine {
       final orderJson = decoded['order'];
       if (orderJson is Map) {
         try {
-          await db.upsertOrderFromHost(Order.fromJson(Map<String, dynamic>.from(orderJson)));
+          await _upsertHostOrder(Order.fromJson(Map<String, dynamic>.from(orderJson)));
         } catch (_) {}
       }
     } else {
@@ -351,19 +372,25 @@ class SyncEngine {
         final staff = await api.fetchLoginCache();
         await db.replaceUsers(staff);
       } catch (_) {}
+      BusinessDayState? businessDay;
+      try {
+        businessDay = await api.fetchBusinessDay();
+        _businessDayStartedAt = businessDay.current.startedAt;
+        onBusinessDay?.call(businessDay);
+      } catch (_) {}
       final today = DateTime.now();
-      final from = DateTime(today.year, today.month, today.day).subtract(const Duration(days: 14));
-      String ymd(DateTime d) =>
-          '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
-      final orders = await api.fetchOrders(
-        from: ymd(from),
-        to: ymd(today),
-      );
+      String ymd(DateTime d) => localDayYmd(d);
+      final orders = retainTodayOnly
+          ? await api.fetchOrders()
+          : await api.fetchOrders(
+              from: ymd(DateTime(today.year, today.month, today.day).subtract(const Duration(days: 14))),
+              to: ymd(today),
+            );
       final hostIds = <String>{};
       for (final order in orders) {
         hostIds.add(order.id);
         try {
-          await db.upsertOrderFromHost(order);
+          await _upsertHostOrder(order);
         } catch (e) {
           // ignore: avoid_print
           print('[TillSync] upsertOrderFromHost failed for ${order.id}: $e');
@@ -371,22 +398,19 @@ class SyncEngine {
       }
 
       try {
-        final unsynced = await db.unsyncedOutbox();
-        final keepIds = <String>{};
-        for (final row in unsynced) {
-          if (row.entityType != 'order') continue;
-          try {
-            final decoded = jsonDecode(row.payload);
-            if (decoded is Map && decoded['id'] is String) {
-              keepIds.add(decoded['id'] as String);
-            }
-          } catch (_) {}
-        }
+        final keepIds = await db.unsyncedOrderIds();
         await db.purgeGhostOrdersForDay(
-          dayYmd: ymd(today),
+          dayYmd: businessDay?.current.dayKey ?? ymd(today),
           hostOrderIds: hostIds,
           keepIds: keepIds,
+          businessDayStartedAt: businessDay?.current.startedAt,
         );
+        if (retainTodayOnly) {
+          await db.pruneTabletOrdersToToday(
+            todayYmd: ymd(today),
+            businessDayStartedAt: businessDay?.current.startedAt,
+          );
+        }
       } catch (_) {}
 
       _hostReachable = true;
@@ -441,12 +465,26 @@ class SyncEngine {
     }
   }
 
+  Future<void> _upsertHostOrder(Order order) async {
+    if (retainTodayOnly) {
+      final startedAt = _businessDayStartedAt;
+      final keep = startedAt != null && startedAt.isNotEmpty
+          ? orderInBusinessWindow(order.createdAt, startedAt: startedAt)
+          : orderCreatedOnLocalDay(order.createdAt, localDayYmd());
+      if (!keep) {
+        final keepIds = await db.unsyncedOrderIds();
+        if (!keepIds.contains(order.id)) return;
+      }
+    }
+    await db.upsertOrderFromHost(order);
+  }
+
   Future<void> _flushViaRest(String entityType, Map<String, dynamic> payload) async {
     if (entityType == 'order') {
       final order = await api.syncOrder(payload);
       if (order != null) {
         try {
-          await db.upsertOrderFromHost(order);
+          await _upsertHostOrder(order);
         } catch (_) {}
       }
     } else {

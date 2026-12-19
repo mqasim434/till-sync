@@ -1,5 +1,6 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../domain/business_day.dart';
 import '../../domain/models/models.dart';
 
 class AppPrefs {
@@ -12,6 +13,13 @@ class AppPrefs {
   static const _role = 'role';
   static const _host = 'host_base_url';
   static const _hostId = 'host_id';
+  static const _bdId = 'business_day_id';
+  static const _bdKey = 'business_day_key';
+  static const _bdStarted = 'business_day_started_at';
+  static const _bdPrevId = 'prev_business_day_id';
+  static const _bdPrevKey = 'prev_business_day_key';
+  static const _bdPrevStarted = 'prev_business_day_started_at';
+  static const _bdPrevEnded = 'prev_business_day_ended_at';
 
   static Future<AppPrefs> init() async {
     final prefs = await SharedPreferences.getInstance();
@@ -43,6 +51,46 @@ class AppPrefs {
     }
     await _setOrRemove(_host, session.hostBaseUrl);
     await _setOrRemove(_hostId, session.hostId);
+  }
+
+  BusinessDayState? readBusinessDay() {
+    final id = _prefs.getString(_bdId);
+    final key = _prefs.getString(_bdKey);
+    final started = _prefs.getString(_bdStarted);
+    if (id == null || id.isEmpty || started == null || started.isEmpty) return null;
+    BusinessDay? previous;
+    final prevId = _prefs.getString(_bdPrevId);
+    final prevStarted = _prefs.getString(_bdPrevStarted);
+    if (prevId != null && prevId.isNotEmpty && prevStarted != null && prevStarted.isNotEmpty) {
+      previous = BusinessDay(
+        id: prevId,
+        dayKey: _prefs.getString(_bdPrevKey) ?? '',
+        startedAt: prevStarted,
+        endedAt: _prefs.getString(_bdPrevEnded),
+      );
+    }
+    return BusinessDayState(
+      current: BusinessDay(id: id, dayKey: key ?? '', startedAt: started),
+      previous: previous,
+    );
+  }
+
+  Future<void> saveBusinessDay(BusinessDayState state) async {
+    await _prefs.setString(_bdId, state.current.id);
+    await _prefs.setString(_bdKey, state.current.dayKey);
+    await _prefs.setString(_bdStarted, state.current.startedAt);
+    final previous = state.previous;
+    if (previous == null) {
+      await _prefs.remove(_bdPrevId);
+      await _prefs.remove(_bdPrevKey);
+      await _prefs.remove(_bdPrevStarted);
+      await _prefs.remove(_bdPrevEnded);
+      return;
+    }
+    await _prefs.setString(_bdPrevId, previous.id);
+    await _prefs.setString(_bdPrevKey, previous.dayKey);
+    await _prefs.setString(_bdPrevStarted, previous.startedAt);
+    await _setOrRemove(_bdPrevEnded, previous.endedAt);
   }
 
   Future<void> _setOrRemove(String key, String? value) async {

@@ -9,6 +9,9 @@ import 'data/host/host_process.dart';
 import 'data/local_db/local_db.dart';
 import 'data/prefs/app_prefs.dart';
 import 'data/sync/sync_engine.dart';
+import 'device.dart';
+import 'domain/business_day.dart';
+import 'domain/local_day.dart';
 import 'domain/models/models.dart';
 
 final appPrefsProvider = Provider<AppPrefs>((ref) {
@@ -88,8 +91,51 @@ class FloorPlanNotifier extends StateNotifier<FloorPlan> {
   void replace(FloorPlan plan) => state = plan;
 }
 
+final businessDayProvider = NotifierProvider<BusinessDayNotifier, BusinessDayState>(BusinessDayNotifier.new);
+
+class BusinessDayNotifier extends Notifier<BusinessDayState> {
+  @override
+  BusinessDayState build() {
+    return ref.read(appPrefsProvider).readBusinessDay() ??
+        BusinessDayState(
+          current: BusinessDay(
+            id: '',
+            dayKey: localDayYmd(),
+            startedAt: localDayStartIso(),
+          ),
+        );
+  }
+
+  Future<void> apply(BusinessDayState next) async {
+    state = next;
+    await ref.read(appPrefsProvider).saveBusinessDay(next);
+  }
+
+  Future<void> refreshFromHost() async {
+    try {
+      final next = await ref.read(apiClientProvider).fetchBusinessDay();
+      await apply(next);
+    } catch (_) {}
+  }
+
+  Future<BusinessDayState> endDay() async {
+    final next = await ref.read(apiClientProvider).endBusinessDay();
+    await apply(next);
+    if (isWaiterDevice) {
+      await ref.read(localDbProvider).pruneTabletOrdersToToday(
+            businessDayStartedAt: next.current.startedAt,
+          );
+    }
+    return next;
+  }
+}
+
 final ordersProvider = StreamProvider<List<Order>>((ref) {
-  return ref.watch(localDbProvider).watchOrders();
+  final startedAt = ref.watch(businessDayProvider).current.startedAt;
+  return ref.watch(localDbProvider).watchOrders(
+        todayOnly: isWaiterDevice,
+        businessDayStartedAt: startedAt,
+      );
 });
 
 final ingredientsProvider = StreamProvider<List<Ingredient>>((ref) {
@@ -177,6 +223,7 @@ class SyncController {
     _engine = SyncEngine(
       db: _ref.read(localDbProvider),
       api: _ref.read(apiClientProvider),
+      retainTodayOnly: isWaiterDevice,
       onStatus: (snapshot) {
         _ref.read(linkStateProvider.notifier).state = snapshot.link;
       },
@@ -194,6 +241,9 @@ class SyncController {
       onRediscover: _rediscover,
       onHostResolved: (endpoint) async {
         await _ref.read(sessionProvider.notifier).setHostEndpoint(endpoint);
+      },
+      onBusinessDay: (day) {
+        unawaited(_ref.read(businessDayProvider.notifier).apply(day));
       },
     );
     _listen();
@@ -315,6 +365,7 @@ class SyncController {
       _activeKey = nextKey;
       await _engine.start(userId: session.userId!, role: session.role!.name, baseUrl: baseUrl);
       try {
+        await _ref.read(businessDayProvider.notifier).refreshFromHost();
         final settings = await api.fetchSettings();
         _ref.read(taxBpsProvider.notifier).state = settings.taxBps;
         _ref.read(currencyProvider.notifier).state = settings.currency;

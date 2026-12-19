@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../domain/business_day.dart';
 import '../../domain/models/models.dart';
 import '../../providers.dart';
 import '../../ui/theme/app_colors.dart';
@@ -29,13 +30,13 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
     if (_refreshing) return;
     setState(() => _refreshing = true);
     try {
-      final now = DateTime.now();
-      final ymd =
-          '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-      final orders = await ref.read(apiClientProvider).fetchOrders(date: ymd);
+      await ref.read(businessDayProvider.notifier).refreshFromHost();
+      final startedAt = ref.read(businessDayProvider).current.startedAt;
+      final orders = await ref.read(apiClientProvider).fetchOrders();
       for (final order in orders) {
         await ref.read(localDbProvider).upsertOrderFromHost(order);
       }
+      await ref.read(localDbProvider).pruneTabletOrdersToToday(businessDayStartedAt: startedAt);
     } catch (_) {
     } finally {
       if (mounted) setState(() => _refreshing = false);
@@ -95,13 +96,11 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
   Widget build(BuildContext context) {
     final all = ref.watch(ordersProvider).maybeWhen(data: (v) => v, orElse: () => <Order>[]);
     final currency = ref.watch(currencyProvider);
-    final now = DateTime.now();
+    final startedAt = ref.watch(businessDayProvider).current.startedAt;
     final today = all.where((o) {
-      final created = DateTime.tryParse(o.createdAt)?.toLocal();
-      if (created == null) return false;
-      return created.year == now.year &&
-          created.month == now.month &&
-          created.day == now.day;
+      return orderInBusinessWindow(o.createdAt, startedAt: startedAt) ||
+          o.syncedAt == null ||
+          o.syncedAt!.isEmpty;
     }).toList()
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 

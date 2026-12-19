@@ -4,8 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../data/api/api_client.dart';
+import '../../domain/business_day.dart';
+import '../../domain/local_day.dart';
 import '../../domain/models/models.dart';
 import '../../providers.dart';
+import '../shared_widgets/day_end_button.dart';
 import '../../ui/theme/app_colors.dart';
 import '../../ui/widgets/money_text.dart';
 import '../../ui/widgets/segmented_tabs.dart';
@@ -73,9 +76,17 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
     if (_refreshing) return;
     setState(() => _refreshing = true);
     try {
-      final ymd =
-          '${_day.year.toString().padLeft(4, '0')}-${_day.month.toString().padLeft(2, '0')}-${_day.day.toString().padLeft(2, '0')}';
-      final orders = await ref.read(apiClientProvider).fetchOrders(date: ymd);
+      await ref.read(businessDayProvider.notifier).refreshFromHost();
+      final businessDay = ref.read(businessDayProvider);
+      final orders = _dayTab == _DayTab.today
+          ? await ref.read(apiClientProvider).fetchOrders()
+          : await ref.read(apiClientProvider).fetchOrders(
+                date: _dayTab == _DayTab.yesterday
+                    ? (businessDay.previous?.dayKey.isNotEmpty == true
+                        ? businessDay.previous!.dayKey
+                        : localDayYmd(_day))
+                    : localDayYmd(_day),
+              );
       for (final order in orders) {
         await ref.read(localDbProvider).upsertOrderFromHost(order);
       }
@@ -152,10 +163,23 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
     final currency = ref.watch(currencyProvider);
     final q = widget.query.toLowerCase();
 
+    final businessDay = ref.watch(businessDayProvider);
     final dayRows = all.where((o) {
       final created = DateTime.tryParse(o.createdAt)?.toLocal();
       if (created == null) return false;
-      final sameDay = created.year == _day.year && created.month == _day.month && created.day == _day.day;
+      final inCurrent = orderInBusinessWindow(o.createdAt, startedAt: businessDay.current.startedAt);
+      final bool sameDay;
+      if (_dayTab == _DayTab.today) {
+        sameDay = inCurrent;
+      } else if (_dayTab == _DayTab.yesterday && businessDay.previous != null) {
+        sameDay = orderInBusinessWindow(
+          o.createdAt,
+          startedAt: businessDay.previous!.startedAt,
+          endedAt: businessDay.previous!.endedAt,
+        );
+      } else {
+        sameDay = created.year == _day.year && created.month == _day.month && created.day == _day.day && !inCurrent;
+      }
       if (!sameDay) return false;
       if (q.isEmpty) return true;
       return o.displayId.toLowerCase().contains(q) ||
@@ -232,6 +256,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                       selected: _dayTab,
                       onChanged: _setDayTab,
                     ),
+                    const DayEndButton(),
                     OutlinedButton(
                       onPressed: _refreshing ? null : _refreshFromHost,
                       style: OutlinedButton.styleFrom(

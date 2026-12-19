@@ -1,4 +1,4 @@
-import { db, expenses } from '../db/db';
+import { businessDays, db, expenses } from '../db/db';
 import type { AnalyticsSummary, DailyReport, PnlSummary } from '../types';
 
 function localDate(d = new Date()): string {
@@ -9,7 +9,7 @@ function localDate(d = new Date()): string {
 }
 
 export function getDailyReport(date?: string): DailyReport {
-  const day = date ?? localDate();
+  const day = date ?? businessDays.current().day_key;
 
   const totals = db
     .prepare(
@@ -160,8 +160,9 @@ export function getAnalyticsSummary(from?: string, to?: string): AnalyticsSummar
 
 /** Paid / non-cancelled sales vs expenses for a date range (day_key / spent_at date). */
 export function getPnlSummary(from?: string, to?: string): PnlSummary {
-  const fromDay = (from ?? localDate()).slice(0, 10);
-  const toDay = (to ?? localDate()).slice(0, 10);
+  const businessToday = businessDays.current().day_key;
+  const fromDay = (from ?? businessToday).slice(0, 10);
+  const toDay = (to ?? businessToday).slice(0, 10);
 
   const salesRow = db
     .prepare(
