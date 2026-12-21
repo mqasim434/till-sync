@@ -25,17 +25,24 @@ class ConnectionChip extends ConsumerWidget {
     late final String label;
     late final bool tappable;
 
-    if (snapshot.link != LinkState.online || snapshot.failedCount > 0) {
+    if (snapshot.link != LinkState.online) {
       bg = AppColors.dangerBg;
       fg = AppColors.dangerText;
       dot = AppColors.danger;
       label = compact
           ? 'Retry'
-          : (snapshot.failedCount > 0
-              ? 'Host unreachable · retry'
-              : (snapshot.link == LinkState.connecting
-                  ? 'Connecting…'
-                  : 'Host unreachable · retry'));
+          : (snapshot.link == LinkState.connecting
+              ? 'Connecting…'
+              : 'Host unreachable · retry');
+      tappable = true;
+    } else if (snapshot.failedCount > 0) {
+      bg = AppColors.dangerBg;
+      fg = AppColors.dangerText;
+      dot = AppColors.danger;
+      final failed = snapshot.failedCount;
+      label = compact
+          ? (failed == 1 ? '1 failed' : '$failed failed')
+          : (failed == 1 ? '1 failed order · retry' : '$failed failed orders · retry');
       tappable = true;
     } else if (snapshot.pendingCount > 0) {
       bg = AppColors.warningBg;

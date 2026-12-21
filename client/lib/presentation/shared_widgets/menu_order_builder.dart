@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -41,6 +42,7 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
   final _search = TextEditingController();
   final _table = TextEditingController();
   final _customer = TextEditingController();
+  final _categoryScroll = ScrollController();
   String _query = '';
   String _category = 'All Items';
   OrderType _orderType = OrderType.dineIn;
@@ -141,7 +143,46 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
     _search.dispose();
     _table.dispose();
     _customer.dispose();
+    _categoryScroll.dispose();
     super.dispose();
+  }
+
+  /// Horizontal category pills with a thin elegant scrollbar for mouse users,
+  /// plus mouse-wheel scrolling mapped to the horizontal axis.
+  Widget _scrollableCategoryBar({
+    required double height,
+    required double horizontalPadding,
+    required Widget list,
+    double thickness = 6,
+  }) {
+    return SizedBox(
+      height: height,
+      child: Listener(
+        onPointerSignal: (signal) {
+          if (signal is! PointerScrollEvent) return;
+          if (!_categoryScroll.hasClients) return;
+          final next = (_categoryScroll.offset + signal.scrollDelta.dy).clamp(
+            _categoryScroll.position.minScrollExtent,
+            _categoryScroll.position.maxScrollExtent,
+          );
+          if (next != _categoryScroll.offset) {
+            _categoryScroll.jumpTo(next);
+          }
+        },
+        child: RawScrollbar(
+          controller: _categoryScroll,
+          thumbVisibility: true,
+          trackVisibility: false,
+          thickness: thickness,
+          radius: const Radius.circular(999),
+          thumbColor: AppColors.textSubtle.withValues(alpha: 0.4),
+          minThumbLength: 36,
+          padding: EdgeInsets.fromLTRB(horizontalPadding, 0, horizontalPadding, 2),
+          scrollbarOrientation: ScrollbarOrientation.bottom,
+          child: list,
+        ),
+      ),
+    );
   }
 
   String? _mergeOrderNote(String? customerNote, String? stockOverrideNote) {
@@ -420,15 +461,20 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
         setState(() => _ensureEditingTable(floor));
       });
     }
-    // Show all available catalog items; soft stock gate is at place-order.
+    // Show all available catalog items in Products sort order; soft stock gate is at place-order.
     final available = products.where((p) => p.available).toList();
+    final managedNames = [
+      for (final c in [...managed]..sort((a, b) => a.sortOrder.compareTo(b.sortOrder))) c.name,
+    ];
+    final extraCats = <String>{
+      for (final p in available)
+        if ((p.category ?? '').isNotEmpty && !managedNames.contains(p.category)) p.category!,
+    }.toList()
+      ..sort();
     final categories = [
       'All Items',
-      ...{
-        ...managed.map((c) => c.name),
-        for (final p in available)
-          if ((p.category ?? '').isNotEmpty) p.category!,
-      },
+      ...managedNames,
+      ...extraCats,
     ];
     final filtered = available.where((p) {
       final catOk =
@@ -509,10 +555,13 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
             ),
           ),
           const SizedBox(height: 16),
-          SizedBox(
-            height: 40,
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
+          _scrollableCategoryBar(
+            height: 46,
+            horizontalPadding: 24,
+            thickness: 6,
+            list: ListView.separated(
+              controller: _categoryScroll,
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 10),
               scrollDirection: Axis.horizontal,
               itemCount: categories.length,
               separatorBuilder: (_, __) => const SizedBox(width: 8),
@@ -555,7 +604,7 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
               },
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           Expanded(
             child: GridView.builder(
               padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
@@ -745,10 +794,13 @@ class _MenuOrderBuilderState extends ConsumerState<MenuOrderBuilder> {
       );
     }
 
-    final categoryBar = SizedBox(
-      height: phone ? 36 : 40,
-      child: ListView.separated(
-        padding: EdgeInsets.symmetric(horizontal: phone ? 16 : 20),
+    final categoryBar = _scrollableCategoryBar(
+      height: phone ? 44 : 48,
+      horizontalPadding: phone ? 16 : 20,
+      thickness: phone ? 4 : 6,
+      list: ListView.separated(
+        controller: _categoryScroll,
+        padding: EdgeInsets.fromLTRB(phone ? 16 : 20, 0, phone ? 16 : 20, phone ? 8 : 10),
         scrollDirection: Axis.horizontal,
         itemCount: categories.length,
         separatorBuilder: (_, __) => const SizedBox(width: 8),
@@ -1011,146 +1063,162 @@ class _SizePickerSheetState extends State<_SizePickerSheet> {
     final currency = widget.currency;
     final selected = _selected;
     final lineTotal = selected == null ? 0 : selected.priceCents * _qty;
+    final media = MediaQuery.of(context);
+    final maxHeight = media.size.height * 0.88;
 
-    return Container(
-      decoration: const BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
-      padding: EdgeInsets.fromLTRB(
-        18,
-        10,
-        18,
-        20 + MediaQuery.paddingOf(context).bottom,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 40,
-            height: 5,
-            decoration: BoxDecoration(
-              color: AppColors.borderStrong,
-              borderRadius: BorderRadius.circular(3),
-            ),
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxHeight),
+        child: Container(
+          decoration: const BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
           ),
-          const SizedBox(height: 14),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          padding: EdgeInsets.fromLTRB(
+            18,
+            10,
+            18,
+            20 + media.padding.bottom,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(14),
-                child: SizedBox(
-                  width: 84,
-                  height: 84,
-                  child: ProductPhoto(product: product),
+              Container(
+                width: 40,
+                height: 5,
+                decoration: BoxDecoration(
+                  color: AppColors.borderStrong,
+                  borderRadius: BorderRadius.circular(3),
                 ),
               ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      product.name,
+              const SizedBox(height: 14),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: SizedBox(
+                      width: 84,
+                      height: 84,
+                      child: ProductPhoto(product: product),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          product.name,
+                          style: const TextStyle(
+                            fontFamily: 'Inter',
+                            fontSize: 19,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.text,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'Pick a size',
+                          style: TextStyle(
+                            fontFamily: 'Inter',
+                            fontSize: 13,
+                            color: AppColors.textSubtle,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Material(
+                    color: const Color(0xFFF1EFEA),
+                    shape: const CircleBorder(),
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: () => Navigator.pop(context),
+                      child: const SizedBox(
+                        width: 40,
+                        height: 40,
+                        child: Icon(
+                          Icons.close,
+                          size: 16,
+                          color: Color(0xFF3F3F46),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  padding: EdgeInsets.zero,
+                  itemCount: product.variants.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  itemBuilder: (context, i) {
+                    final v = product.variants[i];
+                    return _VariantOption(
+                      label: v.name,
+                      priceLabel: Money.format(v.priceCents, currency),
+                      selected: selected?.id == v.id,
+                      onTap: () => setState(() => _selected = v),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  _SquareQtyBtn(
+                    icon: Icons.remove,
+                    onTap: _qty > 1 ? () => setState(() => _qty--) : null,
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Text(
+                      '$_qty',
                       style: const TextStyle(
                         fontFamily: 'Inter',
-                        fontSize: 19,
+                        fontSize: 18,
                         fontWeight: FontWeight.w700,
-                        color: AppColors.text,
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'Pick a size',
-                      style: TextStyle(
-                        fontFamily: 'Inter',
-                        fontSize: 13,
-                        color: AppColors.textSubtle,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Material(
-                color: const Color(0xFFF1EFEA),
-                shape: const CircleBorder(),
-                child: InkWell(
-                  customBorder: const CircleBorder(),
-                  onTap: () => Navigator.pop(context),
-                  child: const SizedBox(
-                    width: 40,
-                    height: 40,
-                    child: Icon(
-                      Icons.close,
-                      size: 16,
-                      color: Color(0xFF3F3F46),
-                    ),
                   ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          for (final v in product.variants) ...[
-            _VariantOption(
-              label: v.name,
-              priceLabel: Money.format(v.priceCents, currency),
-              selected: selected?.id == v.id,
-              onTap: () => setState(() => _selected = v),
-            ),
-            const SizedBox(height: 8),
-          ],
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              _SquareQtyBtn(
-                icon: Icons.remove,
-                onTap: _qty > 1 ? () => setState(() => _qty--) : null,
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: Text(
-                  '$_qty',
-                  style: const TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
+                  _SquareQtyBtn(
+                    icon: Icons.add,
+                    onTap: () => setState(() => _qty++),
                   ),
-                ),
-              ),
-              _SquareQtyBtn(
-                icon: Icons.add,
-                onTap: () => setState(() => _qty++),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: FilledButton(
-                  onPressed: selected == null
-                      ? null
-                      : () => Navigator.pop(
-                          context,
-                          _VariantPick(variant: selected, qty: _qty),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: selected == null
+                          ? null
+                          : () => Navigator.pop(
+                              context,
+                              _VariantPick(variant: selected, qty: _qty),
+                            ),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(52),
+                        backgroundColor: AppColors.primary,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
                         ),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(52),
-                    backgroundColor: AppColors.primary,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        'Add · ${Money.format(lineTotal, currency)}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 15,
+                        ),
+                      ),
                     ),
                   ),
-                  child: Text(
-                    'Add · ${Money.format(lineTotal, currency)}',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 15,
-                    ),
-                  ),
-                ),
+                ],
               ),
             ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -1183,15 +1251,19 @@ class _SizePickerDialogState extends State<_SizePickerDialog> {
     final currency = widget.currency;
     final selected = _selected;
     final lineTotal = selected == null ? 0 : selected.priceCents * _qty;
+    final media = MediaQuery.of(context);
+    const insetV = 24.0;
+    final maxHeight = media.size.height - media.padding.vertical - (insetV * 2);
 
     return Dialog(
       backgroundColor: AppColors.surface,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 40, vertical: insetV),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 460),
+        constraints: BoxConstraints(maxWidth: 460, maxHeight: maxHeight),
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             ClipRRect(
               borderRadius: const BorderRadius.vertical(
@@ -1204,29 +1276,38 @@ class _SizePickerDialogState extends State<_SizePickerDialog> {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(22, 20, 22, 22),
+              padding: const EdgeInsets.fromLTRB(22, 20, 22, 0),
+              child: Text(
+                product.name,
+                style: const TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(22, 12, 22, 8),
+                itemCount: product.variants.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 8),
+                itemBuilder: (context, i) {
+                  final v = product.variants[i];
+                  return _VariantOption(
+                    label: v.name,
+                    priceLabel: Money.format(v.priceCents, currency),
+                    selected: selected?.id == v.id,
+                    onTap: () => setState(() => _selected = v),
+                  );
+                },
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 4, 22, 22),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    product.name,
-                    style: const TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  for (final v in product.variants) ...[
-                    _VariantOption(
-                      label: v.name,
-                      priceLabel: Money.format(v.priceCents, currency),
-                      selected: selected?.id == v.id,
-                      onTap: () => setState(() => _selected = v),
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-                  const SizedBox(height: 4),
                   Row(
                     children: [
                       _SquareQtyBtn(

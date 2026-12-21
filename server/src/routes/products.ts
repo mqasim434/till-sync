@@ -18,6 +18,7 @@ export const productUpsertBody = z.object({
   image_url: z.string().max(Limits.imageUrl).nullable().optional(),
   available: z.boolean().optional(),
   track_qty: z.boolean().optional(),
+  sort_order: z.number().int().nonnegative().optional(),
   variants: z
     .array(
       z.object({
@@ -29,9 +30,21 @@ export const productUpsertBody = z.object({
     .optional(),
 });
 
+const productReorderBody = z.object({
+  ordered_ids: z.array(z.string().uuid()).min(1),
+});
+
 export const productRoutes: FastifyPluginAsync = async (app) => {
   app.get('/api/products', async (_request, reply) => {
     return reply.send({ products: products.list() });
+  });
+
+  app.post('/api/products/reorder', async (request, reply) => {
+    requireAdmin(request);
+    const body = productReorderBody.parse(request.body);
+    const list = products.reorder(body.ordered_ids);
+    broadcast({ type: 'catalog.reordered', products: list });
+    return reply.send({ products: list });
   });
 
   app.post('/api/products', async (request, reply) => {
@@ -52,6 +65,7 @@ export const productRoutes: FastifyPluginAsync = async (app) => {
       available: body.available === false ? 0 : 1,
       track_qty: body.track_qty === false ? 0 : 1,
       variants: body.variants ? JSON.stringify(body.variants) : null,
+      sort_order: body.sort_order ?? existing?.sort_order,
       updated_at: now,
     });
     broadcast({ type: 'catalog.updated', product: saved });

@@ -27,6 +27,8 @@ export interface Product {
   track_qty: number;
   variants: string | null;
   deleted?: number;
+  /** Menu display order. Missing on write ⇒ keep existing or append. */
+  sort_order?: number;
   updated_at: string;
 }
 
@@ -350,6 +352,7 @@ export type WsOutgoing =
   | { type: 'order.cancelled'; order_id: string; order: OrderWithItems }
   | { type: 'catalog.updated'; product: Product }
   | { type: 'catalog.deleted'; product_id: string }
+  | { type: 'catalog.reordered'; products: Product[] }
   | { type: 'categories.updated'; categories: Category[] }
   | { type: 'floor.updated'; floor: FloorPlan }
   | { type: 'stock.updated'; product_id: string; new_qty: number }

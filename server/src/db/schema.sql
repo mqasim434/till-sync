@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS products (
   track_qty INTEGER NOT NULL DEFAULT 1,
   variants TEXT,
   deleted INTEGER NOT NULL DEFAULT 0,
+  sort_order INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL
 );
 

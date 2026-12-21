@@ -233,29 +233,31 @@ export async function applyOrderServiceCharge(
 
   broadcast({ type: 'order.updated', order: updated });
 
-  // Live/CI harness: skip hardware print but still mark billed.
+  // Finalize bill (move to Billed) before hardware print so a printer failure
+  // never leaves the order stuck in Dine In / Takeaway / Delivery.
+  orders.markPrinted(updated.id);
+  const billedOrder = hydrateOrder(orders.getById(updated.id)!);
+  broadcast({ type: 'order.updated', order: billedOrder });
+  emitFloor();
+
   if (process.env.TILLSYNC_SKIP_PRINT === '1') {
-    orders.markPrinted(updated.id);
-    const finalOrder = hydrateOrder(orders.getById(updated.id)!);
-    broadcast({ type: 'order.updated', order: finalOrder });
-    emitFloor();
-    return { order: finalOrder, printed: true };
+    return { order: billedOrder, printed: true };
   }
 
-  // Charge is kept even if the printer fails — client can retry print.
-  let printed = false;
+  let hardwarePrinted = false;
+  let printError: string | undefined;
   try {
-    printed = await printCustomerBill(updated);
+    hardwarePrinted = await printCustomerBill(billedOrder);
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    console.warn('[print] customer bill threw (charge kept):', message);
-    return { order: updated, printed: false, print_error: message };
+    printError = err instanceof Error ? err.message : String(err);
+    console.warn('[print] customer bill threw (order already billed):', printError);
   }
-  orders.markPrinted(updated.id);
-  const finalOrder = hydrateOrder(orders.getById(updated.id)!);
-  broadcast({ type: 'order.updated', order: finalOrder });
-  emitFloor();
-  return { order: finalOrder, printed };
+
+  return {
+    order: billedOrder,
+    printed: hardwarePrinted,
+    print_error: printError,
+  };
 }
 
 /** Admin marks billed order as paid — leaves All orders and enters Sales. */

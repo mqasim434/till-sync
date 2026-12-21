@@ -34,3 +34,6 @@ Thumbs.db
 .env
 .env.local
 server/.env
+
+# Local restaurant/client DB copies used for testing
+client/lib/temp/

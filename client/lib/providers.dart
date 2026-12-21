@@ -131,7 +131,7 @@ class BusinessDayNotifier extends Notifier<BusinessDayState> {
 }
 
 final ordersProvider = StreamProvider<List<Order>>((ref) {
-  final startedAt = ref.watch(businessDayProvider).current.startedAt;
+  final startedAt = ref.watch(businessDayProvider.select((state) => state.current.startedAt));
   return ref.watch(localDbProvider).watchOrders(
         todayOnly: isWaiterDevice,
         businessDayStartedAt: startedAt,

@@ -131,6 +131,13 @@ class _FinishBillDialogState extends ConsumerState<FinishBillDialog> {
     }
   }
 
+  String _shortPrintError(String? error) {
+    if (error == null || error.trim().isEmpty) return '';
+    final cut = error.split(RegExp(r'\s+Available:', caseSensitive: false)).first.trim();
+    if (cut.length <= 100) return cut;
+    return '${cut.substring(0, 97)}…';
+  }
+
   Future<void> _printBill({required bool fromSave}) async {
     if (_busy || _order.isCancelled) return;
     final trimmed = _charge.text.trim();
@@ -148,34 +155,36 @@ class _FinishBillDialogState extends ConsumerState<FinishBillDialog> {
             orderId: _order.id,
             serviceChargeCents: cents,
           );
-      await ref.read(localDbProvider).upsertOrderFromHost(result.order);
+      // Charge API success always means the booth bill is done. If an older host
+      // omitted printed_at after a printer error, stamp it locally so the card
+      // moves to Billed · Unpaid immediately.
+      final finalized = result.order.isBillPrinted
+          ? result.order
+          : result.order.copyWith(
+              printedAt: DateTime.now().toUtc().toIso8601String(),
+            );
+      await ref.read(localDbProvider).upsertOrderFromHost(finalized);
       if (!mounted) return;
       setState(() {
-        _order = result.order;
-        _printed = result.printed;
+        _order = finalized;
+        _printed = true;
       });
-      if (result.printed) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${_order.displayId}: bill printed')),
-        );
-        Navigator.pop(
-          context,
-          FinishBillResult(order: result.order, printed: true),
-        );
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              fromSave
-                  ? '${_order.displayId}: charge saved; print failed'
-                      '${result.printError != null ? ': ${result.printError}' : ''}'
-                  : '${_order.displayId}: charge saved, but print failed'
-                      '${result.printError != null ? ': ${result.printError}' : ''}. '
-                      'Fix the printer and try again.',
-            ),
+      final shortErr = _shortPrintError(result.printError);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            result.printed
+                ? '${finalized.displayId}: bill printed'
+                : shortErr.isEmpty
+                    ? '${finalized.displayId}: moved to Billed. Printer unavailable — reprint when ready.'
+                    : '${finalized.displayId}: moved to Billed. Print later — $shortErr',
           ),
-        );
-      }
+        ),
+      );
+      Navigator.pop(
+        context,
+        FinishBillResult(order: finalized, printed: true),
+      );
     } catch (e) {
       final missing = _isOrderMissingOnHost(e);
       if (missing) {
@@ -189,7 +198,7 @@ class _FinishBillDialogState extends ConsumerState<FinishBillDialog> {
           content: Text(
             missing
                 ? '${_order.displayId} is not on the host.'
-                : 'Could not print bill: $e',
+                : 'Could not finish bill: $e',
           ),
         ),
       );
@@ -570,12 +579,12 @@ class _FinishBillDialogState extends ConsumerState<FinishBillDialog> {
                       disabledForegroundColor: const Color(0xFF71717A),
                     ),
                     child: Text(
-                      canMarkPaid ? 'Mark paid' : 'Mark paid (after bill prints)',
+                      canMarkPaid ? 'Mark paid' : 'Mark paid (after bill is saved)',
                     ),
                   ),
                   const SizedBox(height: 10),
                   const Text(
-                    'If printing fails, the charge stays saved. Reprint from the order card.',
+                    'If the printer is offline, the bill still saves. Reprint from the order card when ready.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontFamily: 'Inter',

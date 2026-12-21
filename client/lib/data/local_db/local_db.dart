@@ -21,7 +21,7 @@ class LocalDb {
     return (db.select(db.products)
           ..where((t) => t.deleted.equals(0))
           ..orderBy([
-            (t) => OrderingTerm.asc(t.updatedAt),
+            (t) => OrderingTerm.asc(t.sortOrder),
             (t) => OrderingTerm.asc(t.name),
           ]))
         .watch()
@@ -32,7 +32,7 @@ class LocalDb {
     final rows = await (db.select(db.products)
           ..where((t) => t.deleted.equals(0))
           ..orderBy([
-            (t) => OrderingTerm.asc(t.updatedAt),
+            (t) => OrderingTerm.asc(t.sortOrder),
             (t) => OrderingTerm.asc(t.name),
           ]))
         .get();
@@ -44,7 +44,7 @@ class LocalDb {
       final keepIds = todayOnly ? await unsyncedOrderIds() : const <String>{};
       final startedAt = todayOnly ? (businessDayStartedAt ?? localDayStartIso()) : null;
       final today = todayOnly ? localDayYmd() : null;
-      final result = <models.Order>[];
+      final filtered = <Order>[];
       for (final row in rows) {
         if (todayOnly && !keepIds.contains(row.id)) {
           final inWindow = businessDayStartedAt != null && businessDayStartedAt.isNotEmpty
@@ -52,9 +52,9 @@ class LocalDb {
               : orderCreatedOnLocalDay(row.createdAt, today!);
           if (!inWindow) continue;
         }
-        result.add(await _orderWithItems(row));
+        filtered.add(row);
       }
-      return result;
+      return _ordersWithItems(filtered);
     });
   }
 
@@ -145,6 +145,7 @@ class LocalDb {
             trackQty: Value(product.trackQty ? 1 : 0),
             variants: Value(product.variants.isEmpty ? null : jsonEncode(product.variants.map((v) => v.toJson()).toList())),
             deleted: const Value(0),
+            sortOrder: Value(product.sortOrder),
             updatedAt: Value(product.updatedAt),
           ),
         );
@@ -725,46 +726,59 @@ class LocalDb {
     }
   }
 
-  Future<models.Order> _orderWithItems(Order row) async {
-    final items = await (db.select(db.orderItems)..where((t) => t.orderId.equals(row.id))).get();
-    final mapped = <models.OrderItem>[];
-    for (final item in items) {
-      final product = await (db.select(db.products)..where((t) => t.id.equals(item.productId))).getSingleOrNull();
-      mapped.add(
-        models.OrderItem(
-          id: item.id,
-          orderId: item.orderId,
-          productId: item.productId,
-          qty: item.qty,
-          unitPriceCents: item.unitPriceCents,
-          productName: product?.name,
-          variantName: item.variantName,
-        ),
-      );
+  Future<List<models.Order>> _ordersWithItems(List<Order> rows) async {
+    if (rows.isEmpty) return const [];
+
+    final itemRows = await db.select(db.orderItems).get();
+    final productRows = await db.customSelect('SELECT id, name FROM products').get();
+    final userRows = await db.customSelect('SELECT id, name FROM users').get();
+
+    final productNames = <String, String>{
+      for (final row in productRows) row.read<String>('id'): row.read<String>('name'),
+    };
+    final userNames = <String, String>{
+      for (final row in userRows) row.read<String>('id'): row.read<String>('name'),
+    };
+    final itemsByOrder = <String, List<models.OrderItem>>{};
+    for (final item in itemRows) {
+      itemsByOrder.putIfAbsent(item.orderId, () => <models.OrderItem>[]).add(
+            models.OrderItem(
+              id: item.id,
+              orderId: item.orderId,
+              productId: item.productId,
+              qty: item.qty,
+              unitPriceCents: item.unitPriceCents,
+              productName: productNames[item.productId],
+              variantName: item.variantName,
+            ),
+          );
     }
-    final placer = await (db.select(db.users)..where((t) => t.id.equals(row.placedByUserId))).getSingleOrNull();
-    return models.Order(
-      id: row.id,
-      placedByUserId: row.placedByUserId,
-      tableNumber: row.tableNumber,
-      tableId: row.tableId,
-      status: row.status,
-      totalCents: row.totalCents,
-      serviceChargeCents: row.serviceChargeCents,
-      note: row.note,
-      createdAt: row.createdAt,
-      cancelledAt: row.cancelledAt,
-      cancelledByUserId: row.cancelledByUserId,
-      syncedAt: row.syncedAt,
-      printedAt: row.printedAt,
-      placedByName: placer?.name,
-      items: mapped,
-      source: models.OrderSource.fromName(row.source),
-      orderType: models.OrderType.fromName(row.orderType),
-      paymentStatus: models.PaymentStatus.fromName(row.paymentStatus),
-      paidAt: row.paidAt,
-      displayNo: row.displayNo,
-    );
+
+    return [
+      for (final row in rows)
+        models.Order(
+          id: row.id,
+          placedByUserId: row.placedByUserId,
+          tableNumber: row.tableNumber,
+          tableId: row.tableId,
+          status: row.status,
+          totalCents: row.totalCents,
+          serviceChargeCents: row.serviceChargeCents,
+          note: row.note,
+          createdAt: row.createdAt,
+          cancelledAt: row.cancelledAt,
+          cancelledByUserId: row.cancelledByUserId,
+          syncedAt: row.syncedAt,
+          printedAt: row.printedAt,
+          placedByName: userNames[row.placedByUserId],
+          items: itemsByOrder[row.id] ?? const [],
+          source: models.OrderSource.fromName(row.source),
+          orderType: models.OrderType.fromName(row.orderType),
+          paymentStatus: models.PaymentStatus.fromName(row.paymentStatus),
+          paidAt: row.paidAt,
+          displayNo: row.displayNo,
+        ),
+    ];
   }
 
   models.Product _mapProduct(Product row) {
@@ -779,6 +793,7 @@ class LocalDb {
       available: row.available != 0,
       trackQty: row.trackQty != 0,
       variants: _parseVariants(row.variants),
+      sortOrder: row.sortOrder,
       updatedAt: row.updatedAt,
     );
   }

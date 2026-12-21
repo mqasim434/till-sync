@@ -33,6 +33,7 @@ class Products extends Table {
   IntColumn get trackQty => integer().named('track_qty').withDefault(const Constant(1))();
   TextColumn get variants => text().nullable()();
   IntColumn get deleted => integer().withDefault(const Constant(0))();
+  IntColumn get sortOrder => integer().named('sort_order').withDefault(const Constant(0))();
   TextColumn get updatedAt => text().named('updated_at')();
 
   @override
@@ -163,7 +164,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(QueryExecutor e) : super(e);
 
   @override
-  int get schemaVersion => 14;
+  int get schemaVersion => 15;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -207,6 +208,22 @@ class AppDatabase extends _$AppDatabase {
             await m.createTable(ingredients);
             await m.createTable(recipes);
             await m.createTable(recipeLines);
+          }
+          if (from < 15) {
+            await tryAlter(
+              'ALTER TABLE products ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0',
+            );
+            // Preserve previous list order (updated_at, name) as the starting menu order.
+            final rows = await customSelect(
+              'SELECT id FROM products WHERE deleted = 0 ORDER BY updated_at ASC, name ASC',
+            ).get();
+            for (var i = 0; i < rows.length; i++) {
+              final id = rows[i].read<String>('id');
+              final safeId = id.replaceAll("'", "''");
+              await customStatement(
+                "UPDATE products SET sort_order = $i WHERE id = '$safeId'",
+              );
+            }
           }
         },
         beforeOpen: (details) async {

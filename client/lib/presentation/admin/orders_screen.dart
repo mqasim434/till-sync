@@ -39,7 +39,6 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
     super.initState();
     final now = DateTime.now();
     _day = DateTime(now.year, now.month, now.day);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _refreshFromHost());
   }
 
   Future<void> _setDayTab(_DayTab tab) async {
@@ -53,7 +52,6 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
       _dayTab = tab;
       _day = tab == _DayTab.today ? today : today.subtract(const Duration(days: 1));
     });
-    await _refreshFromHost();
   }
 
   Future<void> _pickCustom() async {

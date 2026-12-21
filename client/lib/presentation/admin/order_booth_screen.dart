@@ -29,12 +29,6 @@ class _OrderBoothScreenState extends ConsumerState<OrderBoothScreen> {
   final Set<String> _billPrintedIds = {};
   bool _refreshing = false;
 
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _refreshFromHost());
-  }
-
   Future<void> _refreshFromHost() async {
     if (_refreshing) return;
     setState(() => _refreshing = true);
@@ -206,7 +200,7 @@ class _OrderBoothScreenState extends ConsumerState<OrderBoothScreen> {
   Future<void> _openBill(Order order) async {
     final result = await showFinishBillDialog(context, order: order);
     if (result == null) return;
-    if (result.printed) {
+    if (result.printed || result.order.isBillPrinted) {
       setState(() => _billPrintedIds.add(result.order.id));
     }
     await _refreshFromHost();
@@ -229,12 +223,18 @@ class _OrderBoothScreenState extends ConsumerState<OrderBoothScreen> {
       );
       await ref.read(localDbProvider).upsertOrderFromHost(result.order);
       if (!mounted) return;
+      final printErr = result.printError?.trim() ?? '';
+      final shortErr = printErr.isEmpty
+          ? ''
+          : printErr.split(RegExp(r'\s+Available:', caseSensitive: false)).first.trim();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             result.printed
                 ? '${order.displayId}: bill reprinted'
-                : '${order.displayId}: reprint failed${result.printError != null ? ': ${result.printError}' : ''}',
+                : shortErr.isEmpty
+                    ? '${order.displayId}: reprint failed — check printer, order stays billed'
+                    : '${order.displayId}: reprint failed — $shortErr',
           ),
         ),
       );
@@ -295,33 +295,29 @@ class _OrderBoothScreenState extends ConsumerState<OrderBoothScreen> {
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
     final open = today.where((o) => !o.isCancelled && !_isBillPrinted(o));
-    final tablet = open.where((o) => o.source == OrderSource.tablet).toList();
-    final onlineDelivery = open
-        .where((o) => o.source == OrderSource.online && o.orderType == OrderType.delivery)
-        .toList();
-    final onlineTakeaway = open
-        .where((o) => o.source == OrderSource.online && o.orderType != OrderType.delivery)
-        .toList();
+    final dineIn = open.where((o) => o.orderType == OrderType.dineIn).toList();
+    final takeaway = open.where((o) => o.orderType == OrderType.takeaway).toList();
+    final delivery = open.where((o) => o.orderType == OrderType.delivery).toList();
     final billed = today.where((o) => !o.isCancelled && _isBillPrinted(o) && !o.isPaid).toList();
     final wide = MediaQuery.sizeOf(context).width >= 1280;
 
     final columns = [
       _BoothColumnData(
-        title: 'Tablet orders',
-        accent: const Color(0xFF2563EB),
-        orders: tablet,
+        title: 'Dine In',
+        accent: AppColors.info,
+        orders: dineIn,
         mode: _CardMode.open,
       ),
       _BoothColumnData(
-        title: 'Online · Delivery',
-        accent: const Color(0xFF0F766E),
-        orders: onlineDelivery,
+        title: 'Takeaway',
+        accent: AppColors.warning,
+        orders: takeaway,
         mode: _CardMode.open,
       ),
       _BoothColumnData(
-        title: 'Online · Takeaway',
-        accent: const Color(0xFFB45309),
-        orders: onlineTakeaway,
+        title: 'Delivery',
+        accent: AppColors.success,
+        orders: delivery,
         mode: _CardMode.open,
       ),
       _BoothColumnData(
@@ -858,49 +854,80 @@ class _BoothOrderCard extends StatelessWidget {
           const SizedBox(height: 10),
           const Divider(height: 1, color: Color(0xFFF0EEEA)),
           const SizedBox(height: 10),
-          Row(
-            children: [
-              MoneyText(order.totalCents, currency: currency, fontSize: 16, fontWeight: FontWeight.w700),
-              const Spacer(),
-              if (mode == _CardMode.open) ...[
-                OutlinedButton(
-                  onPressed: onEdit,
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(0, 36),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                  ),
-                  child: const Text('Edit'),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final actions = Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (mode == _CardMode.open) ...[
+                    OutlinedButton(
+                      onPressed: onEdit,
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 36),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                      ),
+                      child: const Text('Edit'),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      onPressed: onBill,
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 36),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                      ),
+                      child: const Text('Bill'),
+                    ),
+                  ] else ...[
+                    OutlinedButton(
+                      onPressed: onReprint,
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(36, 36),
+                        padding: EdgeInsets.zero,
+                      ),
+                      child: const Icon(Icons.print_outlined, size: 16),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      onPressed: onMarkPaid,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.success,
+                        minimumSize: const Size(0, 36),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                      ),
+                      child: const Text('Mark paid'),
+                    ),
+                  ],
+                ],
+              );
+              final total = FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: MoneyText(
+                  order.totalCents,
+                  currency: currency,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
                 ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  onPressed: onBill,
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 36),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                  ),
-                  child: const Text('Bill'),
-                ),
-              ] else ...[
-                OutlinedButton(
-                  onPressed: onReprint,
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(36, 36),
-                    padding: EdgeInsets.zero,
-                  ),
-                  child: const Icon(Icons.print_outlined, size: 16),
-                ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  onPressed: onMarkPaid,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.success,
-                    minimumSize: const Size(0, 36),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                  ),
-                  child: const Text('Mark paid'),
-                ),
-              ],
-            ],
+              );
+              // Narrow booth columns: stack so total and actions never overlap.
+              if (constraints.maxWidth < 280) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Align(alignment: Alignment.centerLeft, child: total),
+                    const SizedBox(height: 8),
+                    Align(alignment: Alignment.centerRight, child: actions),
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: total),
+                  const SizedBox(width: 8),
+                  actions,
+                ],
+              );
+            },
           ),
         ],
       ),

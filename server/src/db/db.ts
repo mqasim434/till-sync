@@ -118,6 +118,17 @@ function ensureColumns(): void {
   if (!columnExists('products', 'deleted')) {
     db.exec(`ALTER TABLE products ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0`);
   }
+  if (!columnExists('products', 'sort_order')) {
+    db.exec(`ALTER TABLE products ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0`);
+    const rows = db
+      .prepare('SELECT id FROM products WHERE deleted = 0 ORDER BY updated_at ASC, name ASC')
+      .all() as Array<{ id: string }>;
+    const setOrder = db.prepare('UPDATE products SET sort_order = ? WHERE id = ?');
+    const tx = db.transaction(() => {
+      rows.forEach((row, index) => setOrder.run(index, row.id));
+    });
+    tx();
+  }
   db.exec(`
     CREATE TABLE IF NOT EXISTS categories (
       id TEXT PRIMARY KEY,
@@ -1126,7 +1137,7 @@ export function getFloorPlan(): FloorPlan {
 export const products = {
   list(): Product[] {
     return db
-      .prepare('SELECT * FROM products WHERE deleted = 0 ORDER BY updated_at ASC, name ASC')
+      .prepare('SELECT * FROM products WHERE deleted = 0 ORDER BY sort_order ASC, name ASC')
       .all() as Product[];
   },
 
@@ -1134,11 +1145,20 @@ export const products = {
     return getExisting<Product>('products', id);
   },
 
+  nextSortOrder(): number {
+    const row = db.prepare('SELECT COALESCE(MAX(sort_order), -1) as m FROM products WHERE deleted = 0').get() as {
+      m: number;
+    };
+    return row.m + 1;
+  },
+
   upsert(product: Product): Product {
     const existing = getExisting<Product>('products', product.id);
     const row = {
       ...product,
       sku: existing?.sku ?? product.sku ?? null,
+      sort_order:
+        product.sort_order ?? existing?.sort_order ?? products.nextSortOrder(),
       deleted: 0,
     };
     if (existing) {
@@ -1147,7 +1167,7 @@ export const products = {
         SET name = @name, sku = @sku, price_cents = @price_cents, stock_qty = @stock_qty,
             category = @category, description = @description, image_url = @image_url,
             available = @available, track_qty = @track_qty, variants = @variants,
-            deleted = 0, updated_at = @updated_at
+            sort_order = @sort_order, deleted = 0, updated_at = @updated_at
         WHERE id = @id
       `).run(row);
       return products.getById(product.id)!;
@@ -1155,13 +1175,28 @@ export const products = {
     db.prepare(`
       INSERT INTO products (
         id, name, sku, price_cents, stock_qty, category, description, image_url,
-        available, track_qty, variants, deleted, updated_at
+        available, track_qty, variants, deleted, sort_order, updated_at
       ) VALUES (
         @id, @name, @sku, @price_cents, @stock_qty, @category, @description, @image_url,
-        @available, @track_qty, @variants, 0, @updated_at
+        @available, @track_qty, @variants, 0, @sort_order, @updated_at
       )
     `).run(row);
     return products.getById(product.id)!;
+  },
+
+  reorder(orderedIds: string[]): Product[] {
+    const unique = [...new Set(orderedIds)];
+    const update = db.prepare(
+      `UPDATE products SET sort_order = @sort_order, updated_at = @updated_at WHERE id = @id AND deleted = 0`,
+    );
+    const now = new Date().toISOString();
+    const tx = db.transaction(() => {
+      unique.forEach((id, index) => {
+        update.run({ id, sort_order: index, updated_at: now });
+      });
+    });
+    tx();
+    return products.list();
   },
 
   remove(id: string): boolean {

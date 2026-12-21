@@ -588,6 +588,18 @@ class $ProductsTable extends Products with TableInfo<$ProductsTable, Product> {
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _sortOrderMeta = const VerificationMeta(
+    'sortOrder',
+  );
+  @override
+  late final GeneratedColumn<int> sortOrder = GeneratedColumn<int>(
+    'sort_order',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
   static const VerificationMeta _updatedAtMeta = const VerificationMeta(
     'updatedAt',
   );
@@ -613,6 +625,7 @@ class $ProductsTable extends Products with TableInfo<$ProductsTable, Product> {
     trackQty,
     variants,
     deleted,
+    sortOrder,
     updatedAt,
   ];
   @override
@@ -705,6 +718,12 @@ class $ProductsTable extends Products with TableInfo<$ProductsTable, Product> {
         deleted.isAcceptableOrUnknown(data['deleted']!, _deletedMeta),
       );
     }
+    if (data.containsKey('sort_order')) {
+      context.handle(
+        _sortOrderMeta,
+        sortOrder.isAcceptableOrUnknown(data['sort_order']!, _sortOrderMeta),
+      );
+    }
     if (data.containsKey('updated_at')) {
       context.handle(
         _updatedAtMeta,
@@ -770,6 +789,10 @@ class $ProductsTable extends Products with TableInfo<$ProductsTable, Product> {
         DriftSqlType.int,
         data['${effectivePrefix}deleted'],
       )!,
+      sortOrder: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sort_order'],
+      )!,
       updatedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}updated_at'],
@@ -796,6 +819,7 @@ class Product extends DataClass implements Insertable<Product> {
   final int trackQty;
   final String? variants;
   final int deleted;
+  final int sortOrder;
   final String updatedAt;
   const Product({
     required this.id,
@@ -810,6 +834,7 @@ class Product extends DataClass implements Insertable<Product> {
     required this.trackQty,
     this.variants,
     required this.deleted,
+    required this.sortOrder,
     required this.updatedAt,
   });
   @override
@@ -837,6 +862,7 @@ class Product extends DataClass implements Insertable<Product> {
       map['variants'] = Variable<String>(variants);
     }
     map['deleted'] = Variable<int>(deleted);
+    map['sort_order'] = Variable<int>(sortOrder);
     map['updated_at'] = Variable<String>(updatedAt);
     return map;
   }
@@ -863,6 +889,7 @@ class Product extends DataClass implements Insertable<Product> {
           ? const Value.absent()
           : Value(variants),
       deleted: Value(deleted),
+      sortOrder: Value(sortOrder),
       updatedAt: Value(updatedAt),
     );
   }
@@ -885,6 +912,7 @@ class Product extends DataClass implements Insertable<Product> {
       trackQty: serializer.fromJson<int>(json['trackQty']),
       variants: serializer.fromJson<String?>(json['variants']),
       deleted: serializer.fromJson<int>(json['deleted']),
+      sortOrder: serializer.fromJson<int>(json['sortOrder']),
       updatedAt: serializer.fromJson<String>(json['updatedAt']),
     );
   }
@@ -904,6 +932,7 @@ class Product extends DataClass implements Insertable<Product> {
       'trackQty': serializer.toJson<int>(trackQty),
       'variants': serializer.toJson<String?>(variants),
       'deleted': serializer.toJson<int>(deleted),
+      'sortOrder': serializer.toJson<int>(sortOrder),
       'updatedAt': serializer.toJson<String>(updatedAt),
     };
   }
@@ -921,6 +950,7 @@ class Product extends DataClass implements Insertable<Product> {
     int? trackQty,
     Value<String?> variants = const Value.absent(),
     int? deleted,
+    int? sortOrder,
     String? updatedAt,
   }) => Product(
     id: id ?? this.id,
@@ -935,6 +965,7 @@ class Product extends DataClass implements Insertable<Product> {
     trackQty: trackQty ?? this.trackQty,
     variants: variants.present ? variants.value : this.variants,
     deleted: deleted ?? this.deleted,
+    sortOrder: sortOrder ?? this.sortOrder,
     updatedAt: updatedAt ?? this.updatedAt,
   );
   Product copyWithCompanion(ProductsCompanion data) {
@@ -955,6 +986,7 @@ class Product extends DataClass implements Insertable<Product> {
       trackQty: data.trackQty.present ? data.trackQty.value : this.trackQty,
       variants: data.variants.present ? data.variants.value : this.variants,
       deleted: data.deleted.present ? data.deleted.value : this.deleted,
+      sortOrder: data.sortOrder.present ? data.sortOrder.value : this.sortOrder,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
   }
@@ -974,6 +1006,7 @@ class Product extends DataClass implements Insertable<Product> {
           ..write('trackQty: $trackQty, ')
           ..write('variants: $variants, ')
           ..write('deleted: $deleted, ')
+          ..write('sortOrder: $sortOrder, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
@@ -993,6 +1026,7 @@ class Product extends DataClass implements Insertable<Product> {
     trackQty,
     variants,
     deleted,
+    sortOrder,
     updatedAt,
   );
   @override
@@ -1011,6 +1045,7 @@ class Product extends DataClass implements Insertable<Product> {
           other.trackQty == this.trackQty &&
           other.variants == this.variants &&
           other.deleted == this.deleted &&
+          other.sortOrder == this.sortOrder &&
           other.updatedAt == this.updatedAt);
 }
 
@@ -1027,6 +1062,7 @@ class ProductsCompanion extends UpdateCompanion<Product> {
   final Value<int> trackQty;
   final Value<String?> variants;
   final Value<int> deleted;
+  final Value<int> sortOrder;
   final Value<String> updatedAt;
   final Value<int> rowid;
   const ProductsCompanion({
@@ -1042,6 +1078,7 @@ class ProductsCompanion extends UpdateCompanion<Product> {
     this.trackQty = const Value.absent(),
     this.variants = const Value.absent(),
     this.deleted = const Value.absent(),
+    this.sortOrder = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -1058,6 +1095,7 @@ class ProductsCompanion extends UpdateCompanion<Product> {
     this.trackQty = const Value.absent(),
     this.variants = const Value.absent(),
     this.deleted = const Value.absent(),
+    this.sortOrder = const Value.absent(),
     required String updatedAt,
     this.rowid = const Value.absent(),
   }) : id = Value(id),
@@ -1077,6 +1115,7 @@ class ProductsCompanion extends UpdateCompanion<Product> {
     Expression<int>? trackQty,
     Expression<String>? variants,
     Expression<int>? deleted,
+    Expression<int>? sortOrder,
     Expression<String>? updatedAt,
     Expression<int>? rowid,
   }) {
@@ -1093,6 +1132,7 @@ class ProductsCompanion extends UpdateCompanion<Product> {
       if (trackQty != null) 'track_qty': trackQty,
       if (variants != null) 'variants': variants,
       if (deleted != null) 'deleted': deleted,
+      if (sortOrder != null) 'sort_order': sortOrder,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (rowid != null) 'rowid': rowid,
     });
@@ -1111,6 +1151,7 @@ class ProductsCompanion extends UpdateCompanion<Product> {
     Value<int>? trackQty,
     Value<String?>? variants,
     Value<int>? deleted,
+    Value<int>? sortOrder,
     Value<String>? updatedAt,
     Value<int>? rowid,
   }) {
@@ -1127,6 +1168,7 @@ class ProductsCompanion extends UpdateCompanion<Product> {
       trackQty: trackQty ?? this.trackQty,
       variants: variants ?? this.variants,
       deleted: deleted ?? this.deleted,
+      sortOrder: sortOrder ?? this.sortOrder,
       updatedAt: updatedAt ?? this.updatedAt,
       rowid: rowid ?? this.rowid,
     );
@@ -1171,6 +1213,9 @@ class ProductsCompanion extends UpdateCompanion<Product> {
     if (deleted.present) {
       map['deleted'] = Variable<int>(deleted.value);
     }
+    if (sortOrder.present) {
+      map['sort_order'] = Variable<int>(sortOrder.value);
+    }
     if (updatedAt.present) {
       map['updated_at'] = Variable<String>(updatedAt.value);
     }
@@ -1195,6 +1240,7 @@ class ProductsCompanion extends UpdateCompanion<Product> {
           ..write('trackQty: $trackQty, ')
           ..write('variants: $variants, ')
           ..write('deleted: $deleted, ')
+          ..write('sortOrder: $sortOrder, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -5065,6 +5111,7 @@ typedef $$ProductsTableCreateCompanionBuilder =
       Value<int> trackQty,
       Value<String?> variants,
       Value<int> deleted,
+      Value<int> sortOrder,
       required String updatedAt,
       Value<int> rowid,
     });
@@ -5082,6 +5129,7 @@ typedef $$ProductsTableUpdateCompanionBuilder =
       Value<int> trackQty,
       Value<String?> variants,
       Value<int> deleted,
+      Value<int> sortOrder,
       Value<String> updatedAt,
       Value<int> rowid,
     });
@@ -5175,6 +5223,11 @@ class $$ProductsTableFilterComposer
 
   ColumnFilters<int> get deleted => $composableBuilder(
     column: $table.deleted,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get sortOrder => $composableBuilder(
+    column: $table.sortOrder,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -5278,6 +5331,11 @@ class $$ProductsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get sortOrder => $composableBuilder(
+    column: $table.sortOrder,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get updatedAt => $composableBuilder(
     column: $table.updatedAt,
     builder: (column) => ColumnOrderings(column),
@@ -5332,6 +5390,9 @@ class $$ProductsTableAnnotationComposer
 
   GeneratedColumn<int> get deleted =>
       $composableBuilder(column: $table.deleted, builder: (column) => column);
+
+  GeneratedColumn<int> get sortOrder =>
+      $composableBuilder(column: $table.sortOrder, builder: (column) => column);
 
   GeneratedColumn<String> get updatedAt =>
       $composableBuilder(column: $table.updatedAt, builder: (column) => column);
@@ -5402,6 +5463,7 @@ class $$ProductsTableTableManager
                 Value<int> trackQty = const Value.absent(),
                 Value<String?> variants = const Value.absent(),
                 Value<int> deleted = const Value.absent(),
+                Value<int> sortOrder = const Value.absent(),
                 Value<String> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ProductsCompanion(
@@ -5417,6 +5479,7 @@ class $$ProductsTableTableManager
                 trackQty: trackQty,
                 variants: variants,
                 deleted: deleted,
+                sortOrder: sortOrder,
                 updatedAt: updatedAt,
                 rowid: rowid,
               ),
@@ -5434,6 +5497,7 @@ class $$ProductsTableTableManager
                 Value<int> trackQty = const Value.absent(),
                 Value<String?> variants = const Value.absent(),
                 Value<int> deleted = const Value.absent(),
+                Value<int> sortOrder = const Value.absent(),
                 required String updatedAt,
                 Value<int> rowid = const Value.absent(),
               }) => ProductsCompanion.insert(
@@ -5449,6 +5513,7 @@ class $$ProductsTableTableManager
                 trackQty: trackQty,
                 variants: variants,
                 deleted: deleted,
+                sortOrder: sortOrder,
                 updatedAt: updatedAt,
                 rowid: rowid,
               ),

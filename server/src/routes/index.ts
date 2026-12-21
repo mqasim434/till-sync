@@ -14,7 +14,7 @@ import { staffRoutes } from './staff';
 import { userRoutes } from './users';
 
 /** Bump when clients must detect an outdated host and force restart. */
-export const API_VERSION = 7;
+export const API_VERSION = 8;
 
 export async function registerRoutes(app: FastifyInstance): Promise<void> {
   app.addHook('preHandler', async (request) => {
@@ -42,6 +42,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       'recipes',
       'expenses',
       'business-day',
+      'product-sort',
     ],
     time: new Date().toISOString(),
   }));

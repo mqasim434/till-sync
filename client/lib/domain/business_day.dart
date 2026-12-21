@@ -73,7 +73,8 @@ bool orderInBusinessWindow(
   if (created.isBefore(start)) return false;
   if (endedAt != null && endedAt.isNotEmpty) {
     final end = DateTime.tryParse(endedAt);
-    if (end != null && !created.isBefore(end)) return false;
+    // Closed days store ended_at as the last order timestamp, so that order stays in the window.
+    if (end != null && created.isAfter(end)) return false;
   }
   return true;
 }

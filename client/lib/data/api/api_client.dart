@@ -135,6 +135,19 @@ class ApiClient {
     }
   }
 
+  Future<List<Product>> reorderProducts(List<String> orderedIds) async {
+    try {
+      final res = await _dio.post<Map<String, dynamic>>(
+        '/api/products/reorder',
+        data: {'ordered_ids': orderedIds},
+      );
+      final list = res.data?['products'] as List<dynamic>? ?? [];
+      return list.map((e) => Product.fromJson(e as Map<String, dynamic>)).toList();
+    } on DioException catch (e) {
+      throw ApiException(messageFromDio(e));
+    }
+  }
+
   Future<List<MenuCategory>> fetchCategories() async {
     final res = await _dio.get<Map<String, dynamic>>('/api/categories');
     final list = res.data?['categories'] as List<dynamic>? ?? [];

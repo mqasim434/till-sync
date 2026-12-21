@@ -290,5 +290,32 @@ describe('orderService', () => {
       await expect(applyOrderServiceCharge(orderId, 0)).rejects.toThrow(/cancelled/i);
       expect(() => markOrderPaid(orderId)).toThrow(/cancelled/i);
     });
+
+    it('still bills the order when customer print fails', async () => {
+      const { printCustomerBill } = await import('../src/services/printService');
+      vi.mocked(printCustomerBill).mockRejectedValueOnce(
+        new Error('Configured printer "POS-80" was not found. Available: PDF'),
+      );
+
+      const user = seedUser();
+      const product = seedTrackedProduct();
+      const orderId = randomUUID();
+      submitOrder({
+        id: orderId,
+        placed_by_user_id: user.id,
+        order_type: 'takeaway',
+        total_cents: 500,
+        items: [line({ productId: product.id })],
+      });
+
+      const billed = await applyOrderServiceCharge(orderId, 50);
+      expect(billed.printed).toBe(false);
+      expect(billed.print_error).toMatch(/not found/i);
+      expect(billed.order.printed_at).toBeTruthy();
+      expect(billed.order.service_charge_cents).toBe(50);
+
+      const paid = markOrderPaid(orderId);
+      expect(paid.payment_status).toBe('paid');
+    });
   });
 });

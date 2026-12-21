@@ -51,6 +51,7 @@ class Product {
     this.available = true,
     this.trackQty = true,
     this.variants = const [],
+    this.sortOrder = 0,
     required this.updatedAt,
   });
 
@@ -64,6 +65,7 @@ class Product {
   final bool available;
   final bool trackQty;
   final List<ProductVariant> variants;
+  final int sortOrder;
   final String updatedAt;
 
   int get displayPriceCents =>
@@ -98,6 +100,7 @@ class Product {
       available: _asBool(json['available']),
       trackQty: _asBool(json['track_qty']),
       variants: variants,
+      sortOrder: (json['sort_order'] as num?)?.toInt() ?? 0,
       updatedAt: json['updated_at'] as String,
     );
   }
@@ -112,11 +115,12 @@ class Product {
         'image_url': imageUrl,
         'available': available,
         'track_qty': trackQty,
+        'sort_order': sortOrder,
         'variants': variants.map((v) => v.toJson()).toList(),
         'updated_at': updatedAt,
       };
 
-  Product copyWith({int? stockQty, bool? available, String? updatedAt}) {
+  Product copyWith({int? stockQty, bool? available, int? sortOrder, String? updatedAt}) {
     return Product(
       id: id,
       name: name,
@@ -128,6 +132,7 @@ class Product {
       available: available ?? this.available,
       trackQty: trackQty,
       variants: variants,
+      sortOrder: sortOrder ?? this.sortOrder,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
@@ -277,6 +282,37 @@ class Order {
   bool get isOnline => source == OrderSource.online;
   bool get isBillPrinted => printedAt != null && printedAt!.isNotEmpty;
   bool get isPaid => paymentStatus == PaymentStatus.paid;
+
+  Order copyWith({
+    int? serviceChargeCents,
+    int? totalCents,
+    String? printedAt,
+    PaymentStatus? paymentStatus,
+    String? paidAt,
+  }) {
+    return Order(
+      id: id,
+      placedByUserId: placedByUserId,
+      tableNumber: tableNumber,
+      tableId: tableId,
+      status: status,
+      totalCents: totalCents ?? this.totalCents,
+      serviceChargeCents: serviceChargeCents ?? this.serviceChargeCents,
+      note: note,
+      createdAt: createdAt,
+      cancelledAt: cancelledAt,
+      cancelledByUserId: cancelledByUserId,
+      syncedAt: syncedAt,
+      printedAt: printedAt ?? this.printedAt,
+      placedByName: placedByName,
+      items: items,
+      source: source,
+      orderType: orderType,
+      paymentStatus: paymentStatus ?? this.paymentStatus,
+      paidAt: paidAt ?? this.paidAt,
+      displayNo: displayNo,
+    );
+  }
   String get displayId {
     if (displayNo == null || displayNo! < 1) return 'ODR-…';
     return 'ODR-${displayNo!.toString().padLeft(2, '0')}';

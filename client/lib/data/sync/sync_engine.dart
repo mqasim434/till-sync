@@ -253,6 +253,15 @@ class SyncEngine {
         if (deletedId != null) {
           unawaited(db.deleteProduct(deletedId));
         }
+      case 'catalog.reordered':
+        final reordered = decoded['products'] as List<dynamic>? ?? [];
+        if (reordered.isNotEmpty) {
+          unawaited(
+            db.replaceCatalog(
+              reordered.map((e) => Product.fromJson(e as Map<String, dynamic>)).toList(),
+            ),
+          );
+        }
       case 'categories.updated':
         final list = decoded['categories'] as List<dynamic>? ?? [];
         unawaited(
