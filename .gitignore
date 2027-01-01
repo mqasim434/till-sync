@@ -61,3 +61,7 @@ server/.env
 *.pem
 *.license.json
 !tools/license/samples/**
+
+# .NET phone call helper
+apps/admin/call_helper/bin/
+apps/admin/call_helper/obj/

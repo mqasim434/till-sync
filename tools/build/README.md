@@ -20,6 +20,7 @@ Flags:
 | `--version` | Override root `VERSION` |
 | `--brand-name` / `--brand-icon` | Counter window title + Android labels/icons |
 | `--skip-windows` / `--skip-android` | CI matrix splits |
+| `--skip-call-helper` | Leave out phone calls, which need the .NET 10 and Windows 11 SDKs to build |
 
 Pinned portable Node: see `BUNDLED_NODE_VERSION` in `constants.ts` (downloaded into `tools/build/.cache/`).
 

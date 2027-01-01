@@ -14,6 +14,7 @@ pubspec.yaml                 Dart pub workspace
 packages/tillsync_core/      Models, API, sync, Drift, license helpers
 packages/tillsync_ui/        Tokens, fonts, shared screens
 apps/admin/                  Windows counter (starts host)
+apps/admin/call_helper/      Windows helper for phone calls (docs/PHONE_CALLS.md)
 apps/waiter/                 Android waiter tablet
 apps/kitchen/                Android kitchen display
 apps/hall_display/           Android TV hall queue

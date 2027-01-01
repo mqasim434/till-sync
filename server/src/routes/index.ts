@@ -7,6 +7,7 @@ import { isModuleEnabled } from '../core/modules';
 import { loadLicenseFromDisk, getLicenseState } from '../core/license/licenseService';
 import { authRoutes } from '../core/routes/auth';
 import { categoryRoutes } from '../core/routes/categories';
+import { customerRoutes } from '../core/routes/customers';
 import { dailyReportRoutes } from '../core/routes/dailyReport';
 import { licenseRoutes } from '../core/routes/license';
 import { orderRoutes } from '../core/routes/orders';
@@ -17,7 +18,7 @@ import { MODULE_CATALOG } from '../modules/registry';
 import { readAppVersion } from '../core/version';
 
 /** Bump when clients must detect an outdated host and force restart. */
-export const API_VERSION = 11;
+export const API_VERSION = 12;
 
 const LEGACY_FEATURE_FLAGS = [
   'mark-paid',
@@ -46,6 +47,7 @@ async function registerCoreRoutes(app: FastifyInstance): Promise<void> {
   await app.register(productRoutes);
   await app.register(categoryRoutes);
   await app.register(orderRoutes);
+  await app.register(customerRoutes);
   await app.register(dailyReportRoutes);
   await app.register(settingsRoutes);
   await app.register(licenseRoutes);

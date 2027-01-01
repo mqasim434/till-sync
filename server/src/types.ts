@@ -372,3 +372,28 @@ export type WsOutgoing =
       type: 'users.updated';
       users: Array<Omit<User, 'allowed_modules'> & { allowed_modules: string[] | null }>;
     };
+
+export interface Customer {
+  id: string;
+  name: string;
+  phone: string;
+  /** Normalised digits used to match callers. */
+  phone_key: string;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type CallOutcome = 'answered' | 'missed' | 'declined';
+
+export interface CallLogView {
+  id: string;
+  /** Null when the caller withheld their number. */
+  phone: string | null;
+  outcome: CallOutcome;
+  started_at: string;
+  answered_at: string | null;
+  ended_at: string;
+  customer_id: string | null;
+  customer_name: string | null;
+}

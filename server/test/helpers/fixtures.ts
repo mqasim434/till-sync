@@ -31,6 +31,8 @@ export function resetTransactionalData(): void {
     DELETE FROM salary_slips;
     DELETE FROM attendance_days;
     DELETE FROM employees;
+    DELETE FROM customers;
+    DELETE FROM call_logs;
     DELETE FROM devices;
     DELETE FROM display_sessions;
     DELETE FROM display_pairing_codes;

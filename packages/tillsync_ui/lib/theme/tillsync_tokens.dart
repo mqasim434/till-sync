@@ -85,6 +85,7 @@ class TsModules {
   static const kitchen = Color(0xFFC2410C);
   static const staff = Color(0xFF4361D8);
   static const users = Color(0xFF475569);
+  static const customers = Color(0xFF1B7F4B);
   static const settings = Color(0xFF4B5563);
   static const rider = Color(0xFF0E7490);
 }
