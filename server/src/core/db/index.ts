@@ -50,7 +50,9 @@ import { migrateInventoryDb } from '../../modules/inventory/db';
 import { migrateKitchenDb } from '../../modules/kitchen/db';
 import { migrateStaffDb } from '../../modules/staff/db';
 import { migrateTablesDb } from '../../modules/tables/db';
+import { migrateCustomersDb } from './customers';
 import { migrateDevicesDb } from './devices';
+export { callLogs, customers } from './customers';
 export { devices } from './devices';
 
 
@@ -408,6 +410,7 @@ try {
   ensureColumns();
   runModuleMigrations();
   migrateDevicesDb();
+  migrateCustomersDb();
   seedSettings();
 } catch (err) {
   console.error('[db] startup migration failed — host cannot start safely:', err);

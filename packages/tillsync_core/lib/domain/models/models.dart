@@ -1398,6 +1398,7 @@ class Recipe {
 
 enum AdminSection {
   booth,
+  customers,
   menu,
   products,
   stock,

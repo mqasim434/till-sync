@@ -43,6 +43,20 @@ void main() {
     });
   });
 
+  group('customers', () {
+    test('caller name card and customer dialog use ValidationLimits', () {
+      const fields = [
+        'maxLength: ValidationLimits.customerName',
+        'maxLength: ValidationLimits.customerPhone',
+      ];
+      expectContains('lib/presentation/calls/call_overlay.dart', fields);
+      expectContains('lib/presentation/admin/customers_screen.dart', [
+        ...fields,
+        'maxLength: ValidationLimits.customerNotes',
+      ]);
+    });
+  });
+
   group('cart / orders', () {
     test('table/ref and customer name use ValidationLimits', () {
       expectContains(

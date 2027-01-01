@@ -31,6 +31,9 @@ export const Limits = {
   staffNotes: 400,
   expenseTitle: 120,
   expenseDescription: 400,
+  customerName: 80,
+  customerPhone: 40,
+  customerNotes: 400,
 } as const;
 
 export type LimitKey = keyof typeof Limits;

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 
 import '../../domain/license/license_models.dart';
+import '../../domain/models/customer.dart';
 import '../../domain/models/models.dart';
 
 class ApiException implements Exception {
@@ -873,6 +874,67 @@ class ApiClient {
     } on DioException catch (e) {
       throw ApiException(messageFromDio(e));
     }
+  }
+
+  Future<List<Customer>> fetchCustomers({String? query}) async {
+    final res = await _dio.get<Map<String, dynamic>>(
+      '/api/customers',
+      queryParameters: {if (query != null && query.isNotEmpty) 'q': query},
+    );
+    final list = res.data?['customers'] as List<dynamic>? ?? [];
+    return list
+        .whereType<Map>()
+        .map((e) => Customer.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<Customer?> lookupCustomer(String phone) async {
+    final res = await _dio.get<Map<String, dynamic>>(
+      '/api/customers/lookup',
+      queryParameters: {'phone': phone},
+    );
+    final found = res.data?['customer'] as Map?;
+    return found == null ? null : Customer.fromJson(Map<String, dynamic>.from(found));
+  }
+
+  /// Without [id] an already saved number is updated instead of duplicated.
+  Future<Customer> saveCustomer({
+    String? id,
+    required String name,
+    required String phone,
+    String? notes,
+  }) async {
+    try {
+      final res = await _dio.post<Map<String, dynamic>>(
+        '/api/customers',
+        data: {
+          if (id != null) 'id': id,
+          'name': name,
+          'phone': phone,
+          if (notes != null) 'notes': notes,
+        },
+      );
+      return Customer.fromJson(Map<String, dynamic>.from(res.data?['customer'] as Map));
+    } on DioException catch (e) {
+      throw apiExceptionFromDio(e);
+    }
+  }
+
+  Future<void> deleteCustomer(String id) async {
+    await _dio.delete<Map<String, dynamic>>('/api/customers/$id');
+  }
+
+  Future<List<CallLogEntry>> fetchCalls() async {
+    final res = await _dio.get<Map<String, dynamic>>('/api/calls');
+    final list = res.data?['calls'] as List<dynamic>? ?? [];
+    return list
+        .whereType<Map>()
+        .map((e) => CallLogEntry.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<void> logCall(CallLogEntry call) async {
+    await _dio.post<Map<String, dynamic>>('/api/calls', data: call.toJson());
   }
 
   Future<List<ExpenseCategory>> fetchExpenseCategories() async {

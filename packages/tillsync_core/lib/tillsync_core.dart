@@ -10,6 +10,7 @@ export 'providers.dart';
 export 'domain/floor_selection.dart';
 export 'domain/ingredient_qty.dart';
 export 'domain/license/license_models.dart';
+export 'domain/models/customer.dart';
 export 'domain/models/models.dart';
 export 'domain/module_access.dart';
 export 'domain/outbox_policy.dart';

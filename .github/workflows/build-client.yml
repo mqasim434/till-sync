@@ -102,9 +102,14 @@ jobs:
         with:
           node-version: '22'
 
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: '3.50.2'
 
       - name: Install tool deps
         run: npm install
@@ -157,6 +162,8 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          # The Android apps use Gradle 8 and AGP 8 for Flutter 3.32; newer versions refuse them.
+          flutter-version: '3.32.8'
 
       - name: Install tool deps
         run: npm install

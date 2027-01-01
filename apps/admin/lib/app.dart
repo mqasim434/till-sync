@@ -5,6 +5,7 @@ import 'package:tillsync_core/tillsync_core.dart';
 import 'package:tillsync_ui/tillsync_ui.dart';
 
 import 'presentation/admin/admin_shell.dart';
+import 'presentation/calls/call_overlay.dart';
 import 'presentation/auth/install_waiter_app_screen.dart';
 import 'presentation/auth/waiter_on_desktop_screen.dart';
 
@@ -59,7 +60,9 @@ class TillSyncApp extends ConsumerWidget {
             ),
           );
         };
-        return child ?? const SizedBox.shrink();
+        final page = child ?? const SizedBox.shrink();
+        // Above the navigator, so a call also shows over open dialogs.
+        return home is AdminShell ? CallOverlay(child: page) : page;
       },
       home: home,
     );

@@ -1,0 +1,45 @@
+name: Phone call helper
+
+# Builds, installs and starts the Windows phone call package, which cannot be
+# tested on a developer's Mac or Linux machine.
+
+on:
+  pull_request:
+    paths:
+      - 'apps/admin/call_helper/**'
+      - 'apps/admin/lib/data/calls/call_helper.dart'
+      - 'apps/admin/test/call_helper_live_test.dart'
+      - '.github/workflows/call-helper.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.2'
+
+      - name: Build package
+        shell: powershell
+        run: .\apps\admin\call_helper\build.ps1 -Out "$env:RUNNER_TEMP\call-helper" -Version 1.0.0
+
+      - name: Install package
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File "$env:RUNNER_TEMP\call-helper\install.ps1"
+
+      - name: Start it the way TillSync does
+        working-directory: apps/admin
+        env:
+          TILLSYNC_LIVE_CALL_HELPER: '1'
+        run: flutter test test/call_helper_live_test.dart

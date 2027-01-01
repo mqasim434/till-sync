@@ -36,6 +36,7 @@ type Args = {
   skipWindows: boolean;
   skipAndroid: boolean;
   skipHostBundle: boolean;
+  skipCallHelper: boolean;
 };
 
 function parseArgs(argv: string[]): Args {
@@ -44,6 +45,7 @@ function parseArgs(argv: string[]): Args {
     skipWindows: false,
     skipAndroid: false,
     skipHostBundle: false,
+    skipCallHelper: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -76,6 +78,9 @@ function parseArgs(argv: string[]): Args {
       case '--skip-host-bundle':
         args.skipHostBundle = true;
         break;
+      case '--skip-call-helper':
+        args.skipCallHelper = true;
+        break;
       case '--help':
       case '-h':
         printHelp();
@@ -98,6 +103,7 @@ function printHelp(): void {
   --brand-name <name>             Counter window + Android labels
   --brand-icon <png>              Android launcher icon (copied to mipmaps)
   --skip-windows / --skip-android Partial builds for CI matrix
+  --skip-call-helper              Counter without phone calls (no .NET 10 SDK needed)
 `);
 }
 
@@ -211,6 +217,7 @@ function writeReadme(outDir: string, opts: {
     opts.licensed
       ? '4. License is pre-installed under host/data/license.json.'
       : '4. Import a signed license from Settings → License and modules.',
+    '5. Optional: answer phone calls on this PC from Customers → Phone setup.',
     '',
     'Waiter tablet (Android)',
     '-----------------------',
@@ -302,6 +309,20 @@ async function main(): Promise<void> {
         rmrf(counterOut);
         copyDir(releaseDir, counterOut, { skip: /$^/ }); // copy everything from Release
         copyDir(hostStaging, path.join(counterOut, 'host'));
+        if (!args.skipCallHelper) {
+          console.log('Building phone call helper…');
+          run('powershell.exe', [
+            '-NoProfile',
+            '-ExecutionPolicy',
+            'Bypass',
+            '-File',
+            path.join(root, 'apps/admin/call_helper/build.ps1'),
+            '-Out',
+            path.join(counterOut, 'call-helper'),
+            '-Version',
+            version,
+          ]);
+        }
 
         const zipPath = path.join(outDir, 'counter-windows.zip');
         zipDirectory(counterOut, zipPath);

@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:tillsync_core/tillsync_core.dart';
 import 'package:tillsync_ui/tillsync_ui.dart';
 import 'analytics_screen.dart';
+import 'customers_screen.dart';
 import 'daily_report_screen.dart';
 import 'expenses_screen.dart';
 import 'halls_tables_screen.dart';
@@ -90,6 +91,16 @@ List<AdminModule> adminModules() => [
         dock: true,
         searchHint: 'Search order no, table or customer…',
         builder: ({required String query}) => OrdersScreen(query: query),
+      ),
+      AdminModule(
+        id: 'customers',
+        label: 'Customers',
+        icon: LucideIcons.phone,
+        color: TsModules.customers,
+        section: AdminSection.customers,
+        moduleId: 'core',
+        searchHint: 'Search name or number…',
+        builder: ({required String query}) => CustomersScreen(query: query),
       ),
       AdminModule(
         id: 'sales',
