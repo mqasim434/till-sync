@@ -21,7 +21,8 @@
     <Resource Language="en-us" />
   </Resources>
   <Applications>
-    <Application Id="Calls" Executable="TillSyncCalls.exe" EntryPoint="Windows.FullTrustApplication">
+    <!-- Console aliases must allow several instances; the program itself lets only one run. -->
+    <Application Id="Calls" Executable="TillSyncCalls.exe" EntryPoint="Windows.FullTrustApplication" desktop4:SupportsMultipleInstances="true">
       <uap:VisualElements
         DisplayName="TillSync phone calls"
         Description="Lets TillSync answer calls from a paired phone"
