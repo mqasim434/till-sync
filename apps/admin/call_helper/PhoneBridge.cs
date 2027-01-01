@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using System.Threading.Channels;
 using Windows.ApplicationModel.Calls;
 using Windows.Devices.Enumeration;
@@ -22,11 +23,16 @@ internal sealed class PhoneBridge(Channel<Command?> inbox)
     private DateTime _nextLinkCheck = DateTime.MinValue;
     private ICallSource? _calls;
 
+    /// <summary>Call control for apps arrived after the last Windows 10 client release.</summary>
+    [SupportedOSPlatformGuard("windows10.0.20348.0")]
+    private static bool HasCallControl { get; } =
+        OperatingSystem.IsWindowsVersionAtLeast(10, 0, 20348)
+        && ApiInformation.IsMethodPresent(
+            "Windows.ApplicationModel.Calls.PhoneLine", "GetAllActivePhoneCallsAsync");
+
     public async Task RunAsync()
     {
-        var callControl = ApiInformation.IsMethodPresent(
-            "Windows.ApplicationModel.Calls.PhoneLine", "GetAllActivePhoneCallsAsync");
-        Output.Hello(callControl);
+        Output.Hello(HasCallControl);
         Output.Status("starting");
 
         while (await NextAsync())
@@ -46,7 +52,7 @@ internal sealed class PhoneBridge(Channel<Command?> inbox)
             if (_transport is null) continue;
             await GuardAsync("calls", async () =>
             {
-                _calls ??= callControl
+                _calls ??= HasCallControl
                     ? await LineCalls.CreateAsync(() => inbox.Writer.TryWrite(null))
                     : new BasicCalls();
                 await _calls.PollAsync(_transport.DeviceId);

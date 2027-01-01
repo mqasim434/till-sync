@@ -1,9 +1,11 @@
 using System.Collections.Concurrent;
+using System.Runtime.Versioning;
 using Windows.ApplicationModel.Calls;
 
 namespace TillSync.Calls;
 
 /// <summary>Windows 11: caller number, answer, decline, hang up, mute and audio routing.</summary>
+[SupportedOSPlatform("windows10.0.20348.0")]
 internal sealed class LineCalls : ICallSource
 {
     /// <summary>About three seconds of failed polls before a call is presumed over.</summary>
