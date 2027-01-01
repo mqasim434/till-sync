@@ -28,6 +28,8 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          # Pinned: newer stables need a newer Gradle than the Android apps use.
+          flutter-version: '3.50.2'
 
       - name: Build package
         shell: powershell
