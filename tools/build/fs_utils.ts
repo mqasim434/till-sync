@@ -48,7 +48,7 @@ export function readVersion(root = repoRoot(), override?: string): string {
 /** Quote one argv so spaces survive when spawn runs through a shell. */
 function quoteForShell(arg: string): string {
   if (process.platform === 'win32') {
-    if (!/[\s"]/.test(arg)) return arg;
+    if (!/[\s"&|<>^()]/.test(arg)) return arg;
     return `"${arg.replace(/"/g, '""')}"`;
   }
   if (!/[^A-Za-z0-9_./:=+,@%-]/.test(arg)) return arg;
@@ -74,10 +74,13 @@ export function run(
   }
 }
 
-/** Run Flutter without a shell so --dart-define values with spaces stay one argv. */
+/**
+ * Node refuses to start .bat files without a shell, so Windows needs one;
+ * `run` quotes the arguments, which keeps --dart-define values with spaces whole.
+ */
 export function runFlutter(args: string[], opts: { cwd?: string; env?: NodeJS.ProcessEnv } = {}): void {
-  const cmd = process.platform === 'win32' ? 'flutter.bat' : 'flutter';
-  run(cmd, args, { ...opts, shell: false });
+  const windows = process.platform === 'win32';
+  run(windows ? 'flutter.bat' : 'flutter', args, { ...opts, shell: windows });
 }
 
 export function zipDirectory(sourceDir: string, zipPath: string): void {
